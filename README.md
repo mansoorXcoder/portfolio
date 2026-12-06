@@ -1,2 +1,4 @@
 # Internship Schedule Tracker
 Open index.html in a browser or publish these files to GitHub Pages. No installation needed. seed.js contains the same original Excel session rows as schedule.json, allowing direct file opening. Import updated schedules using the schedule.json schema. Attendance and preferences are browser-local. Schedule progress is elapsed session dates, not attendance. Attendance percentage uses marked sessions only. Today's sessions can be marked manually. Remaining hours include today because class times are unavailable.
+
+Version 2: purple theme, local illustrated month cards and weekend holiday dialog. Weekend breaks are inferred only within the program and only when no session is scheduled; no official holiday list was supplied. Existing saved accent preferences remain unchanged.
