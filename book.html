@@ -1,0 +1,3643 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, user-scalable=yes" />
+  <meta name="theme-color" content="#09090B" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>FolioVault — Offline Reader & Book Notes</title>
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Lucide Icons -->
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <!-- PDF.js for client-side PDF rendering & text extraction -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+  <!-- JSZip for EPUB, DOCX, and CBZ archive unpacking -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+
+  <!-- Google Fonts: Inter for UI, Lora & Literata for clean distraction-free reading -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Literata:ital,opsz,wght@0,7..72,400;0,7..72,500;0,7..72,600;1,7..72,400&family=Lora:ital,wght@0,400;0,500;0,600;1,400&display=swap" rel="stylesheet">
+
+  <style>
+    :root {
+      --reader-bg: #FAF8F5;
+      --reader-text: #1F1E1C;
+      --reader-muted: #78736A;
+      --reader-border: rgba(0, 0, 0, 0.08);
+      --reader-hud-bg: rgba(250, 248, 245, 0.94);
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    body {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      margin: 0;
+      padding: 0;
+      overflow-x: hidden;
+      background-color: #E4E4E7;
+      color: #09090B;
+    }
+
+    .font-serif-reader {
+      font-family: 'Literata', 'Lora', Georgia, serif;
+    }
+
+    /* Custom subtle scrollbars */
+    ::-webkit-scrollbar {
+      width: 4px;
+      height: 4px;
+    }
+    ::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: rgba(113, 113, 122, 0.35);
+      border-radius: 9999px;
+    }
+
+    /* Reader Themes */
+    .theme-light {
+      --reader-bg: #FFFFFF;
+      --reader-text: #18181B;
+      --reader-muted: #71717A;
+      --reader-border: #E4E4E7;
+      --reader-hud-bg: rgba(255, 255, 255, 0.94);
+    }
+    .theme-sepia {
+      --reader-bg: #FAF4E6;
+      --reader-text: #2C241B;
+      --reader-muted: #7C6D5B;
+      --reader-border: #E6DCC8;
+      --reader-hud-bg: rgba(250, 244, 230, 0.94);
+    }
+    .theme-dark {
+      --reader-bg: #12151C;
+      --reader-text: #E4E7EC;
+      --reader-muted: #8A94A6;
+      --reader-border: #232936;
+      --reader-hud-bg: rgba(18, 21, 28, 0.94);
+    }
+    .theme-oled {
+      --reader-bg: #000000;
+      --reader-text: #D4D4D8;
+      --reader-muted: #71717A;
+      --reader-border: #1F1F23;
+      --reader-hud-bg: rgba(0, 0, 0, 0.94);
+    }
+
+    .reader-surface {
+      background-color: var(--reader-bg);
+      color: var(--reader-text);
+      transition: background-color 0.25s ease, color 0.25s ease;
+    }
+
+    .reader-hud {
+      background-color: var(--reader-hud-bg);
+      color: var(--reader-text);
+      border-color: var(--reader-border);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+    }
+
+    /* Highlights inside reader text */
+    .vocab-highlight {
+      border-radius: 4px;
+      padding: 1px 3px;
+      cursor: pointer;
+      transition: background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease;
+      font-weight: 500;
+    }
+
+    /* NOTE-ONLY UNDERLINE MODE */
+    .vocab-highlight[data-style-mode="underline"] {
+      background-color: transparent !important;
+      padding: 0 1px;
+      border-radius: 0;
+      text-decoration: none;
+    }
+    .theme-light .vocab-highlight[data-style-mode="underline"][data-hl-cat="word"],
+    .theme-sepia .vocab-highlight[data-style-mode="underline"][data-hl-cat="word"] {
+      border-bottom: 2px solid var(--hl-word-border, #D97706);
+      color: inherit;
+    }
+    .theme-light .vocab-highlight[data-style-mode="underline"][data-hl-cat="quote"],
+    .theme-sepia .vocab-highlight[data-style-mode="underline"][data-hl-cat="quote"] {
+      border-bottom: 2px dashed var(--hl-quote-border, #2563EB);
+      color: inherit;
+    }
+    .theme-light .vocab-highlight[data-style-mode="underline"][data-hl-cat="like"],
+    .theme-sepia .vocab-highlight[data-style-mode="underline"][data-hl-cat="like"] {
+      border-bottom: 2px solid var(--hl-like-border, #16A34A);
+      color: inherit;
+    }
+    .theme-dark .vocab-highlight[data-style-mode="underline"][data-hl-cat="word"],
+    .theme-oled .vocab-highlight[data-style-mode="underline"][data-hl-cat="word"] {
+      border-bottom: 2px solid var(--hl-word-border-dark, #FACC15);
+      color: inherit !important;
+      text-shadow: none;
+    }
+    .theme-dark .vocab-highlight[data-style-mode="underline"][data-hl-cat="quote"],
+    .theme-oled .vocab-highlight[data-style-mode="underline"][data-hl-cat="quote"] {
+      border-bottom: 2px dashed var(--hl-quote-border-dark, #60A5FA);
+      color: inherit !important;
+      text-shadow: none;
+    }
+    .theme-dark .vocab-highlight[data-style-mode="underline"][data-hl-cat="like"],
+    .theme-oled .vocab-highlight[data-style-mode="underline"][data-hl-cat="like"] {
+      border-bottom: 2px solid var(--hl-like-border-dark, #4ADE80);
+      color: inherit !important;
+      text-shadow: none;
+    }
+
+    /* HIGHLIGHT MODE */
+    .theme-light .vocab-highlight[data-style-mode="highlight"][data-hl-cat="word"],
+    .theme-sepia .vocab-highlight[data-style-mode="highlight"][data-hl-cat="word"] {
+      background-color: var(--hl-word-bg-light, rgba(253, 224, 71, 0.45));
+      border-bottom: 2.5px solid var(--hl-word-border, #EAB308);
+      color: inherit;
+    }
+    .theme-light .vocab-highlight[data-style-mode="highlight"][data-hl-cat="quote"],
+    .theme-sepia .vocab-highlight[data-style-mode="highlight"][data-hl-cat="quote"] {
+      background-color: var(--hl-quote-bg-light, rgba(96, 165, 250, 0.35));
+      border-bottom: 2.5px solid var(--hl-quote-border, #2563EB);
+      color: inherit;
+    }
+    .theme-light .vocab-highlight[data-style-mode="highlight"][data-hl-cat="like"],
+    .theme-sepia .vocab-highlight[data-style-mode="highlight"][data-hl-cat="like"] {
+      background-color: var(--hl-like-bg-light, rgba(74, 222, 128, 0.38));
+      border-bottom: 2.5px solid var(--hl-like-border, #16A34A);
+      color: inherit;
+    }
+
+    /* Dark & OLED luminous high-contrast highlight tokens */
+    .theme-dark .vocab-highlight[data-style-mode="highlight"][data-hl-cat="word"],
+    .theme-oled .vocab-highlight[data-style-mode="highlight"][data-hl-cat="word"] {
+      background-color: var(--hl-word-bg-dark, rgba(250, 204, 21, 0.32));
+      border-bottom: 2.5px solid var(--hl-word-border-dark, #FACC15);
+      color: #FFFFFF !important;
+      text-shadow: 0 1px 2px rgba(0, 0, 0, 0.65);
+    }
+    .theme-dark .vocab-highlight[data-style-mode="highlight"][data-hl-cat="quote"],
+    .theme-oled .vocab-highlight[data-style-mode="highlight"][data-hl-cat="quote"] {
+      background-color: var(--hl-quote-bg-dark, rgba(96, 165, 250, 0.34));
+      border-bottom: 2.5px solid var(--hl-quote-border-dark, #60A5FA);
+      color: #FFFFFF !important;
+      text-shadow: 0 1px 2px rgba(0, 0, 0, 0.65);
+    }
+    .theme-dark .vocab-highlight[data-style-mode="highlight"][data-hl-cat="like"],
+    .theme-oled .vocab-highlight[data-style-mode="highlight"][data-hl-cat="like"] {
+      background-color: var(--hl-like-bg-dark, rgba(74, 222, 128, 0.32));
+      border-bottom: 2.5px solid var(--hl-like-border-dark, #4ADE80);
+      color: #FFFFFF !important;
+      text-shadow: 0 1px 2px rgba(0, 0, 0, 0.65);
+    }
+
+    /* Global App Shell Appearance Themes (Library, Notes, Revision, Settings) */
+    #app-shell.app-theme-sepia {
+      background-color: #FAF4E6;
+      color: #2C241B;
+    }
+    #app-shell.app-theme-sepia #system-status-bar,
+    #app-shell.app-theme-sepia header {
+      background-color: #F4EBDC;
+      border-color: #E6DCC8;
+      color: #2C241B;
+    }
+    #app-shell.app-theme-sepia section {
+      background-color: #FAF4E6;
+    }
+    #app-shell.app-theme-sepia .bg-white {
+      background-color: #FFFDF8 !important;
+      border-color: #E6DCC8 !important;
+      color: #2C241B !important;
+    }
+    #app-shell.app-theme-sepia .bg-zinc-50,
+    #app-shell.app-theme-sepia .bg-zinc-100 {
+      background-color: #EFE5D3 !important;
+      color: #2C241B !important;
+    }
+
+    #app-shell.app-theme-dark {
+      background-color: #12151C;
+      color: #E4E7EC;
+      border-color: #232936;
+    }
+    #app-shell.app-theme-dark #system-status-bar,
+    #app-shell.app-theme-dark header {
+      background-color: #171B24;
+      border-color: #232936;
+      color: #E4E7EC;
+    }
+    #app-shell.app-theme-dark section {
+      background-color: #12151C;
+    }
+    #app-shell.app-theme-dark .bg-white {
+      background-color: #1A1F2B !important;
+      border-color: #283042 !important;
+      color: #F1F5F9 !important;
+    }
+    #app-shell.app-theme-dark .bg-zinc-50,
+    #app-shell.app-theme-dark .bg-zinc-100,
+    #app-shell.app-theme-dark .bg-zinc-100\/90 {
+      background-color: #232A38 !important;
+      color: #E2E8F0 !important;
+    }
+    #app-shell.app-theme-dark .text-zinc-950,
+    #app-shell.app-theme-dark .text-zinc-900,
+    #app-shell.app-theme-dark .text-zinc-800 {
+      color: #F8FAFC !important;
+    }
+    #app-shell.app-theme-dark .text-zinc-600,
+    #app-shell.app-theme-dark .text-zinc-500 {
+      color: #94A3B8 !important;
+    }
+    #app-shell.app-theme-dark .border-zinc-200,
+    #app-shell.app-theme-dark .border-zinc-200\/80,
+    #app-shell.app-theme-dark .border-zinc-100 {
+      border-color: #283042 !important;
+    }
+    #app-shell.app-theme-dark .bg-indigo-50 {
+      background-color: rgba(99, 102, 241, 0.16) !important;
+      color: #A5B4FC !important;
+    }
+    #app-shell.app-theme-dark .bg-amber-50,
+    #app-shell.app-theme-dark .bg-amber-50\/60,
+    #app-shell.app-theme-dark .bg-amber-50\/70 {
+      background-color: rgba(245, 158, 11, 0.14) !important;
+      border-color: rgba(245, 158, 11, 0.3) !important;
+      color: #FCD34D !important;
+    }
+
+    #app-shell.app-theme-oled {
+      background-color: #000000;
+      color: #E4E4E7;
+      border-color: #27272A;
+    }
+    #app-shell.app-theme-oled #system-status-bar,
+    #app-shell.app-theme-oled header {
+      background-color: #000000;
+      border-color: #1F1F23;
+      color: #E4E4E7;
+    }
+    #app-shell.app-theme-oled section {
+      background-color: #000000;
+    }
+    #app-shell.app-theme-oled .bg-white {
+      background-color: #0D0D10 !important;
+      border-color: #222228 !important;
+      color: #F4F4F5 !important;
+    }
+    #app-shell.app-theme-oled .bg-zinc-50,
+    #app-shell.app-theme-oled .bg-zinc-100,
+    #app-shell.app-theme-oled .bg-zinc-100\/90 {
+      background-color: #18181D !important;
+      color: #E4E4E7 !important;
+    }
+    #app-shell.app-theme-oled .text-zinc-950,
+    #app-shell.app-theme-oled .text-zinc-900,
+    #app-shell.app-theme-oled .text-zinc-800 {
+      color: #FAFAFA !important;
+    }
+    #app-shell.app-theme-oled .text-zinc-600,
+    #app-shell.app-theme-oled .text-zinc-500 {
+      color: #A1A1AA !important;
+    }
+    #app-shell.app-theme-oled .border-zinc-200,
+    #app-shell.app-theme-oled .border-zinc-200\/80,
+    #app-shell.app-theme-oled .border-zinc-100 {
+      border-color: #222228 !important;
+    }
+    #app-shell.app-theme-oled .bg-indigo-50 {
+      background-color: rgba(99, 102, 241, 0.18) !important;
+      color: #A5B4FC !important;
+    }
+    #app-shell.app-theme-oled .bg-amber-50,
+    #app-shell.app-theme-oled .bg-amber-50\/60,
+    #app-shell.app-theme-oled .bg-amber-50\/70 {
+      background-color: rgba(245, 158, 11, 0.14) !important;
+      border-color: rgba(245, 158, 11, 0.28) !important;
+      color: #FCD34D !important;
+    }
+
+    /* ===================================================================== */
+    /* CUSTOMIZABLE BOTTOM NAVIGATION BAR LAYOUTS (6 STYLES)                 */
+    /* ===================================================================== */
+    #bottom-nav-bar {
+      transition: all 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+
+    /* 01. Minimal Clean (Default flush bar) */
+    #bottom-nav-bar.nav-layout-minimal {
+      height: 64px;
+      margin: 0;
+      border-radius: 0;
+      background-color: #FFFFFF;
+      border-top: 1px solid rgba(228, 228, 231, 0.85);
+      padding: 0 8px;
+    }
+    #app-shell.app-theme-sepia #bottom-nav-bar.nav-layout-minimal { background-color: #F4EBDC; border-color: #E6DCC8; }
+    #app-shell.app-theme-dark #bottom-nav-bar.nav-layout-minimal { background-color: #171B24; border-color: #232936; }
+    #app-shell.app-theme-oled #bottom-nav-bar.nav-layout-minimal { background-color: #000000; border-color: #1F1F23; }
+
+    /* 02. Glassmorphism (Frosted translucent bar) */
+    #bottom-nav-bar.nav-layout-glass {
+      position: absolute;
+      bottom: 10px;
+      left: 12px;
+      right: 12px;
+      height: 62px;
+      border-radius: 22px;
+      background: linear-gradient(135deg, rgba(255, 255, 255, 0.78), rgba(238, 242, 255, 0.72));
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+      border: 1px solid rgba(255, 255, 255, 0.65);
+      box-shadow: 0 10px 28px rgba(79, 70, 229, 0.14);
+      padding: 0 10px;
+    }
+    #app-shell.app-theme-dark #bottom-nav-bar.nav-layout-glass,
+    #app-shell.app-theme-oled #bottom-nav-bar.nav-layout-glass {
+      background: linear-gradient(135deg, rgba(30, 36, 54, 0.78), rgba(18, 22, 34, 0.75));
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.55);
+    }
+
+    /* 03. Floating Detached (Elevated capsule) */
+    #bottom-nav-bar.nav-layout-floating {
+      position: absolute;
+      bottom: 12px;
+      left: 14px;
+      right: 14px;
+      height: 62px;
+      border-radius: 9999px;
+      background-color: #FFFFFF;
+      border: 1px solid rgba(228, 228, 231, 0.9);
+      box-shadow: 0 12px 30px -6px rgba(9, 9, 11, 0.16), 0 4px 10px -2px rgba(9, 9, 11, 0.06);
+      padding: 0 14px;
+    }
+    #app-shell.app-theme-sepia #bottom-nav-bar.nav-layout-floating { background-color: #FFFDF8; border-color: #E6DCC8; }
+    #app-shell.app-theme-dark #bottom-nav-bar.nav-layout-floating { background-color: #1E2433; border-color: #2F3950; box-shadow: 0 12px 30px rgba(0,0,0,0.65); }
+    #app-shell.app-theme-oled #bottom-nav-bar.nav-layout-floating { background-color: #121216; border-color: #27272A; box-shadow: 0 12px 30px rgba(0,0,0,0.85); }
+
+    /* 04. Pill Highlight (Soft tinted pill around active tab) */
+    #bottom-nav-bar.nav-layout-pill {
+      height: 66px;
+      background-color: #FFFFFF;
+      border-top: 1px solid rgba(228, 228, 231, 0.85);
+      padding: 0 10px;
+    }
+    #app-shell.app-theme-sepia #bottom-nav-bar.nav-layout-pill { background-color: #F4EBDC; border-color: #E6DCC8; }
+    #app-shell.app-theme-dark #bottom-nav-bar.nav-layout-pill { background-color: #171B24; border-color: #232936; }
+    #app-shell.app-theme-oled #bottom-nav-bar.nav-layout-pill { background-color: #000000; border-color: #1F1F23; }
+    #bottom-nav-bar.nav-layout-pill .nav-tab-active {
+      background-color: rgba(99, 102, 241, 0.14) !important;
+      color: #4F46E5 !important;
+      border-radius: 16px;
+      padding-left: 14px;
+      padding-right: 14px;
+    }
+    #app-shell.app-theme-dark #bottom-nav-bar.nav-layout-pill .nav-tab-active,
+    #app-shell.app-theme-oled #bottom-nav-bar.nav-layout-pill .nav-tab-active {
+      background-color: rgba(129, 140, 248, 0.2) !important;
+      color: #A5B4FC !important;
+    }
+
+    /* 05. Gradient Bold (Vibrant indigo-to-violet curved bar) */
+    #bottom-nav-bar.nav-layout-gradient {
+      position: absolute;
+      bottom: 10px;
+      left: 12px;
+      right: 12px;
+      height: 62px;
+      border-radius: 24px;
+      background: linear-gradient(95deg, #4F46E5 0%, #7C3AED 55%, #EC4899 100%);
+      border: none;
+      box-shadow: 0 12px 28px -4px rgba(124, 58, 237, 0.42);
+      padding: 0 12px;
+    }
+    #bottom-nav-bar.nav-layout-gradient .nav-tab-btn {
+      color: rgba(255, 255, 255, 0.68) !important;
+    }
+    #bottom-nav-bar.nav-layout-gradient .nav-tab-active {
+      color: #FFFFFF !important;
+      background-color: rgba(255, 255, 255, 0.18);
+      border-radius: 14px;
+    }
+
+    /* 06. Dock Style (iOS Inspired frosted pill dock) */
+    #bottom-nav-bar.nav-layout-dock {
+      position: absolute;
+      bottom: 12px;
+      left: 18px;
+      right: 18px;
+      height: 60px;
+      border-radius: 26px;
+      background-color: rgba(244, 244, 245, 0.88);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      border: 1px solid rgba(212, 212, 216, 0.7);
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.1);
+      padding: 0 12px;
+    }
+    #app-shell.app-theme-sepia #bottom-nav-bar.nav-layout-dock { background-color: rgba(239, 229, 211, 0.9); border-color: #D6C7B2; }
+    #app-shell.app-theme-dark #bottom-nav-bar.nav-layout-dock { background-color: rgba(30, 36, 51, 0.88); border-color: rgba(255,255,255,0.1); }
+    #app-shell.app-theme-oled #bottom-nav-bar.nav-layout-dock { background-color: rgba(24, 24, 29, 0.9); border-color: rgba(255,255,255,0.12); }
+    #bottom-nav-bar.nav-layout-dock .nav-tab-active {
+      transform: translateY(-2px) scale(1.05);
+      color: #4F46E5 !important;
+    }
+    #app-shell.app-theme-dark #bottom-nav-bar.nav-layout-dock .nav-tab-active,
+    #app-shell.app-theme-oled #bottom-nav-bar.nav-layout-dock .nav-tab-active {
+      color: #818CF8 !important;
+    }
+
+    /* Selection Popover Animation */
+    @keyframes popIn {
+      0% { opacity: 0; transform: translate(-50%, 6px) scale(0.96); }
+      100% { opacity: 1; transform: translate(-50%, 0) scale(1); }
+    }
+    .selection-toolbar-anim {
+      animation: popIn 0.16s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+    }
+
+    /* Customizable Subtle Notification Animations */
+    @keyframes toastPillEnter {
+      0% { opacity: 0; transform: translateY(10px) scale(0.97); }
+      100% { opacity: 1; transform: translateY(0) scale(1); }
+    }
+    @keyframes toastFadeEnter {
+      0% { opacity: 0; }
+      100% { opacity: 1; }
+    }
+    @keyframes toastBarSlide {
+      0% { opacity: 0; transform: translateX(14px); }
+      100% { opacity: 1; transform: translateX(0); }
+    }
+    .toast-anim-pill {
+      animation: toastPillEnter 0.18s ease-out forwards;
+    }
+    .toast-anim-fade {
+      animation: toastFadeEnter 0.15s ease-out forwards;
+    }
+    .toast-anim-bar {
+      animation: toastBarSlide 0.18s ease-out forwards;
+    }
+
+    /* Mobile / WebView Reading Selection Guard */
+    .reader-selectable-area {
+      -webkit-user-select: text;
+      user-select: text;
+      -webkit-touch-callout: none !important;
+      touch-action: manipulation;
+    }
+
+    /* Hide scrollbars in horizontal chip carousels */
+    .no-scrollbar::-webkit-scrollbar {
+      display: none;
+    }
+    .no-scrollbar {
+      -ms-overflow-style: none;
+      scrollbar-width: none;
+    }
+  </style>
+</head>
+<body class="min-h-screen flex items-center justify-center sm:p-4 bg-zinc-200/80">
+
+  <!-- PWA Mobile Viewport Shell -->
+  <div id="app-shell" class="w-full sm:max-w-[430px] h-screen sm:h-[880px] bg-white sm:rounded-[38px] sm:shadow-2xl sm:border sm:border-zinc-300/80 flex flex-col overflow-hidden relative select-none">
+
+    <!-- Simulated Mobile Status Bar (AUTOMATICALLY HIDDEN in Full-Screen Reading Mode) -->
+    <div id="system-status-bar" class="h-7 px-6 pt-1.5 flex items-center justify-between text-[11px] font-semibold text-zinc-800 bg-white shrink-0 z-30 transition-all duration-200">
+      <span id="status-clock">18:10</span>
+      <button onclick="switchMainTab('settings')" title="View Storage Usage" class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-zinc-100 hover:bg-zinc-200 text-zinc-700 text-[10px] font-mono font-bold transition">
+        <i data-lucide="hard-drive" class="w-3 h-3 text-indigo-600"></i>
+        <span id="status-storage-pill">0 KB</span>
+      </button>
+    </div>
+
+    <!-- Subtle Bottom-Anchored Toast Notification Container -->
+    <div id="toast-container" class="fixed sm:absolute bottom-20 left-1/2 -translate-x-1/2 z-[100] w-auto max-w-[90%] pointer-events-none flex flex-col items-center gap-1.5"></div>
+
+    <!-- ===================================================================== -->
+    <!-- MAIN APP VIEWS (Library, Notebook, Daily Revision, Settings)          -->
+    <!-- ===================================================================== -->
+    <div id="main-tabs-wrapper" class="flex-1 flex flex-col overflow-hidden">
+
+      <!-- ==================== TAB 1: LIBRARY ==================== -->
+      <section id="tab-library" class="flex-1 flex flex-col overflow-hidden bg-zinc-50/60">
+        <!-- Library Header -->
+        <header class="px-5 pt-3 pb-3 bg-white border-b border-zinc-100 shrink-0">
+          <div class="flex items-center justify-between mb-3">
+            <div>
+              <h1 class="text-xl font-extrabold tracking-tight text-zinc-950">Library</h1>
+              <p class="text-[11px] text-zinc-500 font-medium" id="library-subtitle">Offline Vault • Ready to read</p>
+            </div>
+            <div class="flex items-center gap-1.5">
+              <!-- Quick App Appearance Cycle Button -->
+              <button onclick="cycleAppTheme()" id="btn-app-theme-cycle" title="Switch App Appearance (Light / Sepia / Dark / OLED)"
+                class="p-2 rounded-xl bg-zinc-100 hover:bg-zinc-200 text-zinc-800 transition">
+                <i data-lucide="palette" class="w-4 h-4"></i>
+              </button>
+
+              <!-- Sort Dropdown Trigger -->
+              <div class="relative">
+                <select id="library-sort" onchange="renderLibrary()" aria-label="Sort books"
+                  class="appearance-none bg-zinc-100 hover:bg-zinc-200/80 text-zinc-800 text-xs font-semibold pl-2.5 pr-6 py-1.5 rounded-xl focus:outline-none cursor-pointer">
+                  <option value="recent">Recent</option>
+                  <option value="title">Title A–Z</option>
+                  <option value="progress">Progress</option>
+                </select>
+                <i data-lucide="arrow-up-down" class="w-3 h-3 text-zinc-500 absolute right-2 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+              </div>
+
+              <!-- Grid / List Toggle -->
+              <button onclick="toggleLibraryView()" id="btn-view-toggle" title="Toggle Grid or List View"
+                class="p-2 rounded-xl bg-zinc-100 hover:bg-zinc-200 text-zinc-800 transition">
+                <i data-lucide="layout-grid" class="w-4 h-4"></i>
+              </button>
+            </div>
+          </div>
+
+          <!-- Search Input -->
+          <div class="relative mb-3">
+            <i data-lucide="search" class="w-4 h-4 text-zinc-400 absolute left-3 top-1/2 -translate-y-1/2"></i>
+            <input type="text" id="library-search" oninput="renderLibrary()" placeholder="Search title, author, or format..."
+              class="w-full bg-zinc-100/90 text-sm text-zinc-900 placeholder:text-zinc-400 pl-9 pr-8 py-2 rounded-xl border border-transparent focus:border-zinc-300 focus:bg-white focus:outline-none transition select-text" />
+            <button id="clear-lib-search" onclick="document.getElementById('library-search').value=''; renderLibrary();" class="hidden absolute right-2.5 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-zinc-700">
+              <i data-lucide="x-circle" class="w-4 h-4"></i>
+            </button>
+          </div>
+
+          <!-- Category Filter Chips -->
+          <div id="category-chips" class="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+            <!-- Rendered by JS -->
+          </div>
+
+          <!-- Quick Home Actions: Recent & File View Switcher -->
+          <div class="flex items-center gap-2 mt-2.5 pt-2.5 border-t border-zinc-100">
+            <button onclick="activateHomeMode('recent')" id="btn-home-recent"
+              class="flex-1 flex items-center justify-center gap-1.5 py-1.5 px-3 rounded-xl bg-zinc-950 text-white text-[11px] font-bold transition">
+              <i data-lucide="clock" class="w-3.5 h-3.5"></i>
+              <span>Recent</span>
+            </button>
+            <button onclick="activateHomeMode('files')" id="btn-home-files"
+              class="flex-1 flex items-center justify-center gap-1.5 py-1.5 px-3 rounded-xl bg-zinc-100 hover:bg-zinc-200/80 text-zinc-700 text-[11px] font-bold transition">
+              <i data-lucide="files" class="w-3.5 h-3.5"></i>
+              <span>File View</span>
+            </button>
+          </div>
+        </header>
+
+        <!-- Library Scrollable Shelf -->
+        <div id="library-list-container" class="flex-1 overflow-y-auto px-5 py-4 pb-24">
+          <!-- Books Grid or List rendered dynamically -->
+        </div>
+
+        <!-- Floating Import Button (+) -->
+        <button onclick="openImportModal()"
+          class="absolute bottom-20 right-5 z-20 flex items-center gap-2 bg-zinc-950 hover:bg-zinc-800 active:scale-95 text-white px-4 py-3 rounded-2xl shadow-lg shadow-zinc-950/20 font-semibold text-xs transition">
+          <i data-lucide="plus" class="w-4 h-4"></i>
+          <span>Import File</span>
+        </button>
+      </section>
+
+      <!-- ==================== TAB 2: SMART NOTEBOOK (Book Files -> Stored Words) ==================== -->
+      <section id="tab-notebook" class="hidden flex-1 flex flex-col overflow-hidden bg-zinc-50/70">
+        <header class="px-5 pt-3 pb-3 bg-white border-b border-zinc-100 shrink-0">
+          <div class="flex items-center justify-between mb-2">
+            <div>
+              <div class="flex items-center gap-1.5">
+                <i data-lucide="library" class="w-4 h-4 text-indigo-600"></i>
+                <h1 class="text-xl font-extrabold tracking-tight text-zinc-950">Notes Directory</h1>
+              </div>
+              <p class="text-[11px] font-mono text-zinc-500 mt-0.5" id="notebook-path-display">notes/ • Select a book file</p>
+            </div>
+            <span id="notebook-total-badge" class="px-2.5 py-1 rounded-full bg-indigo-50 text-indigo-700 text-xs font-bold">
+              0 entries
+            </span>
+          </div>
+
+          <!-- Search Book Files or Saved Words -->
+          <div class="relative mt-2.5">
+            <i data-lucide="search" class="w-4 h-4 text-zinc-400 absolute left-3 top-1/2 -translate-y-1/2"></i>
+            <input type="text" id="notebook-search" oninput="renderNotebook()" placeholder="Search book files or saved words..."
+              class="w-full bg-zinc-100 text-sm text-zinc-900 placeholder:text-zinc-400 pl-9 pr-3 py-2 rounded-xl focus:bg-white focus:border-zinc-300 border border-transparent focus:outline-none transition select-text" />
+          </div>
+        </header>
+
+        <!-- Book Files Grid OR Selected Book's Stored Words -->
+        <div id="notebook-content" class="flex-1 overflow-y-auto px-5 py-4 pb-24 space-y-4">
+          <!-- Rendered dynamically -->
+        </div>
+      </section>
+
+      <!-- ==================== TAB 3: DAILY REVISION (2 Words/Day) ==================== -->
+      <section id="tab-revision" class="hidden flex-1 flex flex-col overflow-hidden bg-zinc-50/70">
+        <header class="px-5 pt-3 pb-3 bg-white border-b border-zinc-100 shrink-0 flex items-center justify-between">
+          <div>
+            <h1 class="text-xl font-extrabold tracking-tight text-zinc-950">Daily Revision</h1>
+            <p class="text-[11px] text-zinc-500 font-medium">2 saved words per day • Offline retention</p>
+          </div>
+          <div class="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-50 border border-amber-200/70 text-amber-800 text-xs font-bold">
+            <i data-lucide="flame" class="w-3.5 h-3.5 text-amber-500 fill-amber-500"></i>
+            <span id="revision-progress-pill">0 / 2 Today</span>
+          </div>
+        </header>
+
+        <div id="revision-content" class="flex-1 overflow-y-auto px-5 py-4 pb-24 space-y-5">
+          <!-- Rendered dynamically -->
+        </div>
+      </section>
+
+      <!-- ==================== TAB 4: OFFLINE STORAGE & SETTINGS ==================== -->
+      <section id="tab-settings" class="hidden flex-1 flex flex-col overflow-hidden bg-zinc-50/70">
+        <header class="px-5 pt-3 pb-3 bg-white border-b border-zinc-100 shrink-0">
+          <h1 class="text-xl font-extrabold tracking-tight text-zinc-950">Offline & Settings</h1>
+          <p class="text-[11px] text-zinc-500 font-medium">Local storage, backup & reader defaults</p>
+        </header>
+
+        <div class="flex-1 overflow-y-auto px-5 py-4 pb-24 space-y-4">
+          <!-- Offline Status Card -->
+          <div class="p-4 rounded-2xl bg-zinc-950 text-white space-y-3">
+            <div class="flex items-center justify-between">
+              <div class="flex items-center gap-2">
+                <div class="w-8 h-8 rounded-xl bg-emerald-500/20 text-emerald-400 flex items-center justify-center">
+                  <i data-lucide="hard-drive" class="w-4 h-4"></i>
+                </div>
+                <div>
+                  <h2 class="text-sm font-bold">100% Offline-First Engine</h2>
+                  <p class="text-[11px] text-zinc-400">Stored locally in browser storage</p>
+                </div>
+              </div>
+              <span class="px-2 py-0.5 rounded-md bg-emerald-500/20 text-emerald-300 text-[10px] font-bold">ACTIVE</span>
+            </div>
+
+            <div class="grid grid-cols-3 gap-2 pt-2 border-t border-zinc-800 text-center">
+              <div class="p-2 rounded-xl bg-zinc-900">
+                <div id="stat-books-count" class="text-base font-extrabold">0</div>
+                <div class="text-[10px] text-zinc-400">Books</div>
+              </div>
+              <div class="p-2 rounded-xl bg-zinc-900">
+                <div id="stat-notes-count" class="text-base font-extrabold">0</div>
+                <div class="text-[10px] text-zinc-400">Saved Words</div>
+              </div>
+              <div class="p-2 rounded-xl bg-zinc-900">
+                <div id="stat-mastered-count" class="text-base font-extrabold">0</div>
+                <div class="text-[10px] text-zinc-400">Learned</div>
+              </div>
+            </div>
+
+            <!-- Storage Consumption Breakdown -->
+            <div class="pt-2.5 border-t border-zinc-800 space-y-2">
+              <div class="flex items-center justify-between text-[11px]">
+                <span class="text-zinc-400 font-semibold">Storage Consumed</span>
+                <span id="storage-total-label" class="font-mono font-bold text-emerald-400">0 KB / 5.0 MB (0%)</span>
+              </div>
+              <div class="w-full h-2 rounded-full bg-zinc-800 overflow-hidden">
+                <div id="storage-progress-bar" class="h-full bg-gradient-to-r from-emerald-400 to-indigo-400 rounded-full transition-all duration-300" style="width: 0%;"></div>
+              </div>
+              <div class="grid grid-cols-3 gap-1.5 text-[10px] text-zinc-400 pt-0.5">
+                <div class="bg-zinc-900/90 px-2 py-1 rounded-lg flex justify-between">
+                  <span>Books</span>
+                  <span id="storage-books-size" class="font-mono text-zinc-200">0 KB</span>
+                </div>
+                <div class="bg-zinc-900/90 px-2 py-1 rounded-lg flex justify-between">
+                  <span>Notes</span>
+                  <span id="storage-notes-size" class="font-mono text-zinc-200">0 KB</span>
+                </div>
+                <div class="bg-zinc-900/90 px-2 py-1 rounded-lg flex justify-between">
+                  <span>Prefs</span>
+                  <span id="storage-prefs-size" class="font-mono text-zinc-200">0 KB</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Default Reader Theme & Typography -->
+          <div class="p-4 rounded-2xl bg-white border border-zinc-200/80 space-y-3">
+            <div class="flex items-center justify-between">
+              <h3 class="text-xs font-bold uppercase tracking-wider text-zinc-500">App & Reader Appearance</h3>
+              <span id="active-app-theme-badge" class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-600">Light</span>
+            </div>
+            <p class="text-[11px] text-zinc-400">Applies across both the main app screens and the full-screen reader.</p>
+            <div class="grid grid-cols-4 gap-2">
+              <button onclick="setAppAndReaderTheme('light')" data-app-theme-btn="light" class="app-theme-btn p-2.5 rounded-xl border border-zinc-200 bg-white text-zinc-900 text-xs font-bold text-center hover:border-zinc-900">Light</button>
+              <button onclick="setAppAndReaderTheme('sepia')" data-app-theme-btn="sepia" class="app-theme-btn p-2.5 rounded-xl border border-amber-200 bg-[#FAF4E6] text-[#2C241B] text-xs font-bold text-center hover:border-amber-700">Sepia</button>
+              <button onclick="setAppAndReaderTheme('dark')" data-app-theme-btn="dark" class="app-theme-btn p-2.5 rounded-xl border border-zinc-700 bg-[#12151C] text-zinc-100 text-xs font-bold text-center hover:border-indigo-400">Dark</button>
+              <button onclick="setAppAndReaderTheme('oled')" data-app-theme-btn="oled" class="app-theme-btn p-2.5 rounded-xl border border-zinc-800 bg-black text-zinc-200 text-xs font-bold text-center hover:border-white">OLED</button>
+            </div>
+          </div>
+
+          <!-- Bottom Navigation Bar Layout Switcher (6 Visual Layouts) -->
+          <div class="p-4 rounded-2xl bg-white border border-zinc-200/80 space-y-3">
+            <div class="flex items-center justify-between">
+              <div>
+                <h3 class="text-xs font-bold uppercase tracking-wider text-zinc-500">Navigation Bar Layout</h3>
+                <p class="text-[11px] text-zinc-400 mt-0.5">Switch the bottom navigation bar style anytime</p>
+              </div>
+              <span id="active-nav-layout-badge" class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-600">Minimal Clean</span>
+            </div>
+
+            <div class="grid grid-cols-2 gap-2.5">
+              <!-- 01. Minimal Clean -->
+              <button onclick="setNavLayout('minimal')" data-nav-layout-btn="minimal"
+                class="nav-layout-btn p-2.5 rounded-xl border border-zinc-200 bg-zinc-50 text-left space-y-2 transition">
+                <div class="flex items-center justify-between">
+                  <span class="text-[11px] font-extrabold text-zinc-900">01 Minimal Clean</span>
+                </div>
+                <div class="h-7 rounded-b-lg bg-white border-t border-zinc-200 flex items-center justify-around px-2">
+                  <span class="w-2.5 h-2.5 rounded-full bg-indigo-600"></span>
+                  <span class="w-2 h-2 rounded-full bg-zinc-300"></span>
+                  <span class="w-2 h-2 rounded-full bg-zinc-300"></span>
+                  <span class="w-2 h-2 rounded-full bg-zinc-300"></span>
+                </div>
+              </button>
+
+              <!-- 02. Glassmorphism -->
+              <button onclick="setNavLayout('glass')" data-nav-layout-btn="glass"
+                class="nav-layout-btn p-2.5 rounded-xl border border-zinc-200 bg-zinc-50 text-left space-y-2 transition">
+                <div class="flex items-center justify-between">
+                  <span class="text-[11px] font-extrabold text-zinc-900">02 Glassmorphism</span>
+                </div>
+                <div class="h-7 rounded-xl bg-gradient-to-r from-indigo-200/80 via-purple-200/70 to-pink-200/80 border border-white flex items-center justify-around px-2">
+                  <span class="w-2.5 h-2.5 rounded-full bg-white shadow-sm"></span>
+                  <span class="w-2 h-2 rounded-full bg-white/60"></span>
+                  <span class="w-2 h-2 rounded-full bg-white/60"></span>
+                  <span class="w-2 h-2 rounded-full bg-white/60"></span>
+                </div>
+              </button>
+
+              <!-- 03. Floating Detached -->
+              <button onclick="setNavLayout('floating')" data-nav-layout-btn="floating"
+                class="nav-layout-btn p-2.5 rounded-xl border border-zinc-200 bg-zinc-50 text-left space-y-2 transition">
+                <div class="flex items-center justify-between">
+                  <span class="text-[11px] font-extrabold text-zinc-900">03 Floating Pill</span>
+                </div>
+                <div class="h-7 px-1 flex items-center">
+                  <div class="w-full h-5 rounded-full bg-white shadow-md border border-zinc-200 flex items-center justify-around px-2">
+                    <span class="w-2 h-2 rounded-full bg-indigo-600"></span>
+                    <span class="w-2 h-2 rounded-full bg-zinc-300"></span>
+                    <span class="w-2 h-2 rounded-full bg-zinc-300"></span>
+                    <span class="w-2 h-2 rounded-full bg-zinc-300"></span>
+                  </div>
+                </div>
+              </button>
+
+              <!-- 04. Pill Highlight -->
+              <button onclick="setNavLayout('pill')" data-nav-layout-btn="pill"
+                class="nav-layout-btn p-2.5 rounded-xl border border-zinc-200 bg-zinc-50 text-left space-y-2 transition">
+                <div class="flex items-center justify-between">
+                  <span class="text-[11px] font-extrabold text-zinc-900">04 Pill Highlight</span>
+                </div>
+                <div class="h-7 rounded-b-lg bg-white border-t border-zinc-200 flex items-center justify-around px-1.5">
+                  <span class="px-2 py-1 rounded-md bg-indigo-100 flex items-center"><span class="w-2 h-2 rounded-full bg-indigo-600"></span></span>
+                  <span class="w-2 h-2 rounded-full bg-zinc-300"></span>
+                  <span class="w-2 h-2 rounded-full bg-zinc-300"></span>
+                  <span class="w-2 h-2 rounded-full bg-zinc-300"></span>
+                </div>
+              </button>
+
+              <!-- 05. Gradient Bold -->
+              <button onclick="setNavLayout('gradient')" data-nav-layout-btn="gradient"
+                class="nav-layout-btn p-2.5 rounded-xl border border-zinc-200 bg-zinc-50 text-left space-y-2 transition">
+                <div class="flex items-center justify-between">
+                  <span class="text-[11px] font-extrabold text-zinc-900">05 Gradient Bold</span>
+                </div>
+                <div class="h-7 rounded-xl bg-gradient-to-r from-indigo-600 via-violet-600 to-pink-500 flex items-center justify-around px-2 shadow-sm">
+                  <span class="w-2.5 h-2.5 rounded-full bg-white"></span>
+                  <span class="w-2 h-2 rounded-full bg-white/55"></span>
+                  <span class="w-2 h-2 rounded-full bg-white/55"></span>
+                  <span class="w-2 h-2 rounded-full bg-white/55"></span>
+                </div>
+              </button>
+
+              <!-- 06. Dock Style (iOS) -->
+              <button onclick="setNavLayout('dock')" data-nav-layout-btn="dock"
+                class="nav-layout-btn p-2.5 rounded-xl border border-zinc-200 bg-zinc-50 text-left space-y-2 transition">
+                <div class="flex items-center justify-between">
+                  <span class="text-[11px] font-extrabold text-zinc-900">06 Dock Style</span>
+                </div>
+                <div class="h-7 px-2 flex items-center">
+                  <div class="w-full h-5 rounded-2xl bg-zinc-200/90 border border-zinc-300/80 flex items-center justify-around px-2">
+                    <span class="w-2 h-2 rounded-full bg-indigo-600"></span>
+                    <span class="w-2 h-2 rounded-full bg-zinc-400"></span>
+                    <span class="w-2 h-2 rounded-full bg-zinc-400"></span>
+                    <span class="w-2 h-2 rounded-full bg-zinc-400"></span>
+                  </div>
+                </div>
+              </button>
+            </div>
+          </div>
+
+          <!-- Notification Toast Animation Selector -->
+          <div class="p-4 rounded-2xl bg-white border border-zinc-200/80 space-y-3">
+            <div class="flex items-center justify-between">
+              <div>
+                <h3 class="text-xs font-bold uppercase tracking-wider text-zinc-500">Notification Style</h3>
+                <p class="text-[11px] text-zinc-400 mt-0.5">Choose how save & status alerts appear</p>
+              </div>
+              <button onclick="showToast('Preview: Notification style active', 'info')" class="text-[11px] font-bold text-indigo-600 hover:underline">Test</button>
+            </div>
+            <div class="grid grid-cols-2 gap-2">
+              <button onclick="setToastStyle('pill')" data-toast-btn="pill" class="toast-style-btn p-2.5 rounded-xl border border-zinc-200 bg-zinc-50 text-left transition">
+                <span class="text-xs font-bold text-zinc-900 block">Subtle Bottom Pill</span>
+                <span class="text-[10px] text-zinc-500">Compact & quick fade</span>
+              </button>
+              <button onclick="setToastStyle('fade')" data-toast-btn="fade" class="toast-style-btn p-2.5 rounded-xl border border-zinc-200 bg-zinc-50 text-left transition">
+                <span class="text-xs font-bold text-zinc-900 block">Minimal Fade</span>
+                <span class="text-[10px] text-zinc-500">Zero movement, soft opacity</span>
+              </button>
+              <button onclick="setToastStyle('bar')" data-toast-btn="bar" class="toast-style-btn p-2.5 rounded-xl border border-zinc-200 bg-zinc-50 text-left transition">
+                <span class="text-xs font-bold text-zinc-900 block">Edge Status Tag</span>
+                <span class="text-[10px] text-zinc-500">Ultra-slim micro badge</span>
+              </button>
+              <button onclick="setToastStyle('off')" data-toast-btn="off" class="toast-style-btn p-2.5 rounded-xl border border-zinc-200 bg-zinc-50 text-left transition">
+                <span class="text-xs font-bold text-zinc-900 block">Silent (Off)</span>
+                <span class="text-[10px] text-zinc-500">No popup notifications</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Highlight & Quote Category Colors Customizer -->
+          <div class="p-4 rounded-2xl bg-white border border-zinc-200/80 space-y-3.5">
+            <div class="flex items-center justify-between">
+              <div>
+                <h3 class="text-xs font-bold uppercase tracking-wider text-zinc-500">Highlight & Quote Colors</h3>
+                <p class="text-[11px] text-zinc-400 mt-0.5">Customize colors & auto <code class="font-mono text-zinc-700">" "</code> quote wrapping</p>
+              </div>
+              <button onclick="resetHighlightColors()" class="text-[11px] font-bold text-indigo-600 hover:underline">Reset</button>
+            </div>
+
+            <div class="space-y-2.5">
+              <!-- Words Color -->
+              <div class="flex items-center justify-between p-2.5 rounded-xl bg-zinc-50 border border-zinc-200/70">
+                <div class="flex items-center gap-2.5">
+                  <span id="preview-dot-word" class="w-4 h-4 rounded-full border border-black/15" style="background-color: #FDE047;"></span>
+                  <div>
+                    <span class="text-xs font-bold text-zinc-900 block">Words</span>
+                    <span class="text-[10px] text-zinc-500">Vocabulary & key terms</span>
+                  </div>
+                </div>
+                <div class="flex items-center gap-1.5">
+                  <button onclick="updateCategoryColor('word', '#FDE047')" class="w-5 h-5 rounded-full bg-[#FDE047] border border-zinc-300" title="Yellow"></button>
+                  <button onclick="updateCategoryColor('word', '#FDBA74')" class="w-5 h-5 rounded-full bg-[#FDBA74] border border-zinc-300" title="Amber"></button>
+                  <button onclick="updateCategoryColor('word', '#F472B6')" class="w-5 h-5 rounded-full bg-[#F472B6] border border-zinc-300" title="Pink"></button>
+                  <input type="color" id="picker-color-word" value="#FDE047" onchange="updateCategoryColor('word', this.value)"
+                    class="w-6 h-6 rounded cursor-pointer border-0 bg-transparent p-0" title="Custom Word Color" />
+                </div>
+              </div>
+
+              <!-- Quote Color -->
+              <div class="flex items-center justify-between p-2.5 rounded-xl bg-zinc-50 border border-zinc-200/70">
+                <div class="flex items-center gap-2.5">
+                  <span id="preview-dot-quote" class="w-4 h-4 rounded-full border border-black/15" style="background-color: #60A5FA;"></span>
+                  <div>
+                    <span class="text-xs font-bold text-zinc-900 block">Quote <span class="font-mono text-[10px] text-indigo-600">(" ")</span></span>
+                    <span class="text-[10px] text-zinc-500">Passages & memorable lines</span>
+                  </div>
+                </div>
+                <div class="flex items-center gap-1.5">
+                  <button onclick="updateCategoryColor('quote', '#60A5FA')" class="w-5 h-5 rounded-full bg-[#60A5FA] border border-zinc-300" title="Blue"></button>
+                  <button onclick="updateCategoryColor('quote', '#38BDF8')" class="w-5 h-5 rounded-full bg-[#38BDF8] border border-zinc-300" title="Sky"></button>
+                  <button onclick="updateCategoryColor('quote', '#C084FC')" class="w-5 h-5 rounded-full bg-[#C084FC] border border-zinc-300" title="Purple"></button>
+                  <input type="color" id="picker-color-quote" value="#60A5FA" onchange="updateCategoryColor('quote', this.value)"
+                    class="w-6 h-6 rounded cursor-pointer border-0 bg-transparent p-0" title="Custom Quote Color" />
+                </div>
+              </div>
+
+              <!-- Like Color -->
+              <div class="flex items-center justify-between p-2.5 rounded-xl bg-zinc-50 border border-zinc-200/70">
+                <div class="flex items-center gap-2.5">
+                  <span id="preview-dot-like" class="w-4 h-4 rounded-full border border-black/15" style="background-color: #4ADE80;"></span>
+                  <div>
+                    <span class="text-xs font-bold text-zinc-900 block">Like</span>
+                    <span class="text-[10px] text-zinc-500">Favorite ideas & insights</span>
+                  </div>
+                </div>
+                <div class="flex items-center gap-1.5">
+                  <button onclick="updateCategoryColor('like', '#4ADE80')" class="w-5 h-5 rounded-full bg-[#4ADE80] border border-zinc-300" title="Green"></button>
+                  <button onclick="updateCategoryColor('like', '#2DD4BF')" class="w-5 h-5 rounded-full bg-[#2DD4BF] border border-zinc-300" title="Teal"></button>
+                  <button onclick="updateCategoryColor('like', '#A3E635')" class="w-5 h-5 rounded-full bg-[#A3E635] border border-zinc-300" title="Lime"></button>
+                  <input type="color" id="picker-color-like" value="#4ADE80" onchange="updateCategoryColor('like', this.value)"
+                    class="w-6 h-6 rounded cursor-pointer border-0 bg-transparent p-0" title="Custom Like Color" />
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Backup & Restore (JSON Format) -->
+          <div class="p-4 rounded-2xl bg-white border border-zinc-200/80 space-y-3">
+            <div class="flex items-center justify-between">
+              <div>
+                <h3 class="text-xs font-bold uppercase tracking-wider text-zinc-500">JSON Backup & Restore</h3>
+                <p class="text-xs text-zinc-500 mt-1">Export, inspect, or restore all books, progress, highlights, and <code class="font-mono text-zinc-800">notes/&lt;Book Name&gt;/</code> entries in standard <code class="font-mono text-indigo-600">.json</code> format.</p>
+              </div>
+              <span class="px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-700 font-mono text-[10px] font-bold shrink-0">.JSON</span>
+            </div>
+            <div class="grid grid-cols-2 gap-2">
+              <button onclick="exportBackupJSON()" class="flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-white text-xs font-semibold transition">
+                <i data-lucide="download" class="w-3.5 h-3.5"></i>
+                <span>Export .JSON</span>
+              </button>
+              <label class="flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl border border-zinc-300 hover:bg-zinc-50 text-zinc-800 text-xs font-semibold cursor-pointer transition">
+                <i data-lucide="upload" class="w-3.5 h-3.5"></i>
+                <span>Restore .JSON</span>
+                <input type="file" accept=".json,application/json" onchange="importBackupJSON(event)" class="hidden" />
+              </label>
+              <button onclick="openJsonPreviewModal()" class="flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-zinc-100 hover:bg-zinc-200 text-zinc-800 text-xs font-semibold transition">
+                <i data-lucide="file-code" class="w-3.5 h-3.5 text-indigo-600"></i>
+                <span>View JSON</span>
+              </button>
+              <button onclick="copyBackupJSON()" class="flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-zinc-100 hover:bg-zinc-200 text-zinc-800 text-xs font-semibold transition">
+                <i data-lucide="copy" class="w-3.5 h-3.5 text-emerald-600"></i>
+                <span>Copy JSON</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Safe Reset -->
+          <div class="p-4 rounded-2xl bg-white border border-red-200/70 space-y-2.5">
+            <h3 class="text-xs font-bold uppercase tracking-wider text-red-600">Danger Zone</h3>
+            <p class="text-xs text-zinc-500">Safely reset local storage back to default sample books or clear all saved vocabulary notes.</p>
+            <button onclick="openResetModal()" class="w-full py-2.5 px-4 rounded-xl border border-red-300 bg-red-50/60 hover:bg-red-100 text-red-700 text-xs font-bold transition flex items-center justify-center gap-1.5">
+              <i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i>
+              <span>Safe Data Reset</span>
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Bottom Navigation Bar (HIDDEN while reading, customizable layout in Settings) -->
+      <nav id="bottom-nav-bar" class="nav-layout-minimal flex items-center justify-around shrink-0 z-20">
+        <button onclick="switchMainTab('library')" data-tab="library" class="nav-tab-btn nav-tab-active flex flex-col items-center justify-center gap-1 py-1.5 px-3 rounded-xl text-zinc-950 font-bold transition">
+          <i data-lucide="book-open" class="w-5 h-5"></i>
+          <span class="text-[10px]">Library</span>
+        </button>
+        <button onclick="switchMainTab('notebook')" data-tab="notebook" class="nav-tab-btn flex flex-col items-center justify-center gap-1 py-1.5 px-3 rounded-xl text-zinc-400 font-medium transition">
+          <i data-lucide="folder-heart" class="w-5 h-5"></i>
+          <span class="text-[10px]">Notes</span>
+        </button>
+        <button onclick="switchMainTab('revision')" data-tab="revision" class="nav-tab-btn flex flex-col items-center justify-center gap-1 py-1.5 px-3 rounded-xl text-zinc-400 font-medium relative transition">
+          <i data-lucide="sparkles" class="w-5 h-5"></i>
+          <span class="text-[10px]">Revision</span>
+          <span id="nav-revision-dot" class="w-2 h-2 rounded-full bg-indigo-600 absolute top-1.5 right-3"></span>
+        </button>
+        <button onclick="switchMainTab('settings')" data-tab="settings" class="nav-tab-btn flex flex-col items-center justify-center gap-1 py-1.5 px-3 rounded-xl text-zinc-400 font-medium transition">
+          <i data-lucide="sliders-horizontal" class="w-5 h-5"></i>
+          <span class="text-[10px]">Settings</span>
+        </button>
+      </nav>
+    </div>
+
+    <!-- ===================================================================== -->
+    <!-- FULL-SCREEN DISTRACTION-FREE READER OVERLAY                           -->
+    <!-- ===================================================================== -->
+    <div id="reader-view" class="hidden fixed sm:absolute inset-0 z-40 flex flex-col reader-surface theme-sepia overflow-hidden">
+
+      <!-- Persistent Subtle Back Corner Pill (Visible when Top HUD is hidden) -->
+      <button id="reader-floating-back-pill" onclick="closeReader()"
+        style="top: max(12px, env(safe-area-inset-top));"
+        class="fixed sm:absolute left-3.5 z-50 flex items-center gap-1 px-3 py-1.5 rounded-full reader-hud border shadow-sm text-xs font-bold opacity-80 hover:opacity-100 active:scale-95 transition">
+        <i data-lucide="arrow-left" class="w-3.5 h-3.5"></i>
+        <span>Back</span>
+      </button>
+
+      <!-- Reader Top HUD (Hidden by default; toggles on center tap) -->
+      <div id="reader-top-hud"
+        style="padding-top: max(10px, env(safe-area-inset-top));"
+        class="hidden fixed sm:absolute top-0 left-0 right-0 z-50 reader-hud border-b px-3.5 pb-2.5 flex items-center justify-between gap-2 shadow-sm transition-all">
+        <button onclick="closeReader()" class="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-black/5 hover:bg-black/10 text-xs font-bold shrink-0">
+          <i data-lucide="arrow-left" class="w-4 h-4"></i>
+          <span>Back</span>
+        </button>
+        <div class="min-w-0 flex-1 text-center">
+          <h2 id="reader-book-title" class="text-xs font-extrabold truncate">Book Title</h2>
+          <p id="reader-chapter-subtitle" class="text-[10px] opacity-65 truncate">Chapter 1</p>
+        </div>
+        <div class="flex items-center gap-1 shrink-0">
+          <button onclick="toggleReaderBookmark()" id="btn-reader-bookmark" title="Bookmark Page" class="p-2 rounded-xl hover:bg-black/5">
+            <i data-lucide="bookmark" class="w-4 h-4"></i>
+          </button>
+          <button onclick="toggleReaderDrawer('toc')" title="Contents & Bookmarks" class="p-2 rounded-xl hover:bg-black/5">
+            <i data-lucide="list" class="w-4 h-4"></i>
+          </button>
+          <button onclick="toggleReaderDrawer('search')" title="Search in Book" class="p-2 rounded-xl hover:bg-black/5">
+            <i data-lucide="search" class="w-4 h-4"></i>
+          </button>
+          <button onclick="toggleReaderDrawer('appearance')" title="Appearance & Typography" class="px-2.5 py-1.5 rounded-xl bg-black/5 hover:bg-black/10 text-xs font-extrabold">
+            Aa
+          </button>
+        </div>
+      </div>
+
+      <!-- Main Scrollable Reading Canvas -->
+      <div id="reader-scroll-container" onclick="handleReaderCanvasTap(event)" class="flex-1 overflow-y-auto px-6 sm:px-7 py-14 reader-selectable-area">
+        <div id="reader-page-content" class="max-w-prose mx-auto transition-all">
+          <!-- Rendered dynamically -->
+        </div>
+      </div>
+
+      <!-- Subtle Low-Opacity Whisper Footer (Always visible in pure reading mode) -->
+      <div id="reader-whisper-footer" class="pointer-events-none py-2 text-center text-[11px] font-medium opacity-45 shrink-0">
+        Page 1 of 1 · 0%
+      </div>
+
+      <!-- Reader Bottom Scrubber HUD (Toggles on center tap) -->
+      <div id="reader-bottom-hud" class="hidden fixed sm:absolute bottom-0 left-0 right-0 z-50 reader-hud border-t px-4 py-3 space-y-2.5 shadow-lg">
+        <div class="flex items-center gap-3">
+          <button onclick="changeReaderPage(-1)" class="p-1.5 rounded-lg bg-black/5 hover:bg-black/10">
+            <i data-lucide="chevron-left" class="w-4 h-4"></i>
+          </button>
+          <input type="range" id="reader-page-slider" min="1" max="1" value="1" oninput="jumpToReaderPage(parseInt(this.value, 10))"
+            class="flex-1 accent-indigo-600 cursor-pointer" />
+          <button onclick="changeReaderPage(1)" class="p-1.5 rounded-lg bg-black/5 hover:bg-black/10">
+            <i data-lucide="chevron-right" class="w-4 h-4"></i>
+          </button>
+        </div>
+        <div class="flex items-center justify-between text-[11px] font-semibold opacity-75">
+          <span id="reader-hud-page-label">Page 1 of 1</span>
+          <span id="reader-hud-pct-label">0% completed</span>
+        </div>
+      </div>
+
+      <!-- Reader Slide-Up Drawers (TOC/Bookmarks, In-Book Search, Aa Appearance) -->
+      <div id="reader-drawer-panel" class="hidden fixed sm:absolute bottom-0 left-0 right-0 z-50 reader-hud border-t rounded-t-3xl p-5 shadow-2xl max-h-[70vh] overflow-y-auto space-y-4">
+        <div class="flex items-center justify-between border-b border-black/10 pb-2.5">
+          <h3 id="reader-drawer-title" class="text-sm font-extrabold">Settings</h3>
+          <button onclick="closeReaderDrawer()" class="p-1.5 rounded-full bg-black/5">
+            <i data-lucide="x" class="w-4 h-4"></i>
+          </button>
+        </div>
+        <div id="reader-drawer-body" class="space-y-3"></div>
+      </div>
+
+      <!-- Floating Word Selection Micro-Toolbar -->
+      <div id="selection-floating-toolbar" class="hidden fixed z-50 -translate-x-1/2 selection-toolbar-anim">
+        <div class="flex items-center gap-1 p-1.5 rounded-2xl bg-zinc-950/95 text-white shadow-2xl border border-white/15 backdrop-blur-md">
+          <button onclick="quickSaveSelectedWord()" class="flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-[11px] font-bold whitespace-nowrap">
+            <i data-lucide="folder-plus" class="w-3.5 h-3.5"></i>
+            <span>Quick Save</span>
+          </button>
+          <button onclick="speakSelectedWord()" class="flex items-center gap-1 px-2 py-1.5 rounded-xl hover:bg-white/10 text-[11px] font-semibold whitespace-nowrap">
+            <i data-lucide="volume-2" class="w-3.5 h-3.5 text-emerald-400"></i>
+            <span>Listen</span>
+          </button>
+          <!-- Color-coded Highlight Swatches -->
+          <div class="flex items-center gap-1 px-1.5 border-l border-white/15">
+            <button onclick="highlightSelectedWord('word')" title="Highlight Word" class="w-5 h-5 rounded-full border border-white/40 flex items-center justify-center">
+              <span id="toolbar-dot-word" class="w-3.5 h-3.5 rounded-full" style="background-color: #FDE047;"></span>
+            </button>
+            <button onclick="highlightSelectedWord('quote')" title="Highlight Quote" class="w-5 h-5 rounded-full border border-white/40 flex items-center justify-center">
+              <span id="toolbar-dot-quote" class="w-3.5 h-3.5 rounded-full" style="background-color: #60A5FA;"></span>
+            </button>
+            <button onclick="highlightSelectedWord('like')" title="Highlight Like" class="w-5 h-5 rounded-full border border-white/40 flex items-center justify-center">
+              <span id="toolbar-dot-like" class="w-3.5 h-3.5 rounded-full" style="background-color: #4ADE80;"></span>
+            </button>
+          </div>
+          <button onclick="openVocabDetailSheet()" class="flex items-center gap-1 px-2 py-1.5 rounded-xl hover:bg-white/10 text-[11px] font-semibold whitespace-nowrap border-l border-white/15">
+            <i data-lucide="book-marked" class="w-3.5 h-3.5 text-amber-300"></i>
+            <span>Details</span>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ===================================================================== -->
+    <!-- MODAL: IMPORT FILE                                                    -->
+    <!-- ===================================================================== -->
+    <div id="import-modal" class="hidden fixed sm:absolute inset-0 z-50 bg-black/60 backdrop-blur-[2px] flex items-end sm:items-center justify-center">
+      <div class="bg-white text-zinc-900 w-full sm:max-w-[400px] rounded-t-3xl sm:rounded-3xl shadow-2xl p-5 space-y-4">
+        <div class="flex items-center justify-between border-b border-zinc-100 pb-2.5">
+          <div>
+            <h3 class="text-base font-extrabold text-zinc-950">Import Offline Book</h3>
+            <p class="text-[11px] text-zinc-500">Supports PDF, DOC, DOCX, EPUB, CBZ, CBR, TXT</p>
+          </div>
+          <button onclick="closeImportModal()" class="p-1.5 rounded-full bg-zinc-100 text-zinc-500 hover:text-zinc-900">
+            <i data-lucide="x" class="w-4 h-4"></i>
+          </button>
+        </div>
+
+        <div class="space-y-3">
+          <div>
+            <label class="block text-[11px] font-bold uppercase tracking-wider text-zinc-500 mb-1">Shelf Category</label>
+            <select id="import-category-select" class="w-full px-3 py-2.5 rounded-xl border border-zinc-200 bg-zinc-50 text-xs font-bold text-zinc-900 focus:outline-none">
+              <option value="Books">Books</option>
+              <option value="Novels">Novels</option>
+              <option value="Light Novels">Light Novels</option>
+              <option value="Manga/Comics">Manga/Comics</option>
+            </select>
+          </div>
+
+          <label class="flex flex-col items-center justify-center gap-2 p-6 rounded-2xl border-2 border-dashed border-zinc-300 hover:border-indigo-500 bg-zinc-50/70 cursor-pointer transition text-center">
+            <div class="w-10 h-10 rounded-2xl bg-indigo-50 text-indigo-600 flex items-center justify-center">
+              <i data-lucide="file-up" class="w-5 h-5"></i>
+            </div>
+            <span class="text-xs font-extrabold text-zinc-900">Choose File from Device</span>
+            <span class="text-[10px] text-zinc-400">Parsed 100% locally on your device</span>
+            <input type="file" id="file-import-input" accept=".pdf,.doc,.docx,.epub,.cbz,.cbr,.txt,.md" onchange="handleFileImport(event)" class="hidden" />
+          </label>
+
+          <div id="import-status-box" class="hidden flex items-center gap-2 p-3 rounded-xl bg-indigo-50 text-indigo-800 text-xs font-semibold">
+            <i data-lucide="loader-2" class="w-4 h-4 animate-spin shrink-0"></i>
+            <span id="import-status-text">Parsing file...</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ===================================================================== -->
+    <!-- MODAL: VOCABULARY DETAILS & EDIT SHEET (notes/<Book Name>/)           -->
+    <!-- ===================================================================== -->
+    <div id="vocab-detail-modal" class="hidden fixed sm:absolute inset-0 z-50 bg-black/60 backdrop-blur-[2px] flex items-end sm:items-center justify-center">
+      <div class="bg-white text-zinc-900 w-full sm:max-w-[410px] rounded-t-3xl sm:rounded-3xl shadow-2xl p-5 max-h-[88vh] overflow-y-auto space-y-3.5">
+        <div class="flex items-start justify-between border-b border-zinc-100 pb-2.5">
+          <div>
+            <span id="vocab-sheet-folder-badge" class="inline-block px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-700 font-mono text-[10px] font-bold">notes/Book/</span>
+            <div class="flex items-center gap-2 mt-1">
+              <h3 id="vocab-sheet-word" class="text-lg font-extrabold text-zinc-950 select-text">Word</h3>
+              <button onclick="speakText(document.getElementById('vocab-sheet-word').textContent)" class="p-1.5 rounded-full bg-zinc-100 hover:bg-zinc-200 text-zinc-800">
+                <i data-lucide="volume-2" class="w-3.5 h-3.5"></i>
+              </button>
+            </div>
+          </div>
+          <button onclick="closeVocabDetailSheet()" class="p-1.5 rounded-full bg-zinc-100 text-zinc-500 hover:text-zinc-900">
+            <i data-lucide="x" class="w-4 h-4"></i>
+          </button>
+        </div>
+
+        <input type="hidden" id="vocab-edit-note-id" value="" />
+
+        <div class="grid grid-cols-2 gap-2">
+          <div>
+            <label class="block text-[10px] font-bold uppercase text-zinc-400 mb-1">Part of Speech</label>
+            <input type="text" id="vocab-input-pos" placeholder="e.g. Adjective" class="w-full px-3 py-2 rounded-xl border border-zinc-200 text-xs font-medium select-text" />
+          </div>
+          <div>
+            <label class="block text-[10px] font-bold uppercase text-zinc-400 mb-1">Pronunciation</label>
+            <input type="text" id="vocab-input-pron" placeholder="e.g. /ˈtæs.ɪ.tɜːn/" class="w-full px-3 py-2 rounded-xl border border-zinc-200 text-xs font-mono select-text" />
+          </div>
+        </div>
+
+        <div>
+          <label class="block text-[10px] font-bold uppercase text-zinc-400 mb-1">Meaning (Editable — no fabricated facts)</label>
+          <textarea id="vocab-input-meaning" rows="2" placeholder="Enter definition or leave blank to fill later..." class="w-full px-3 py-2 rounded-xl border border-zinc-200 text-xs font-medium select-text"></textarea>
+        </div>
+
+        <div>
+          <label class="block text-[10px] font-bold uppercase text-zinc-400 mb-1">Usage Rules & Situation Examples</label>
+          <textarea id="vocab-input-usage" rows="2" placeholder="How is this word used in context?" class="w-full px-3 py-2 rounded-xl border border-zinc-200 text-xs font-medium select-text"></textarea>
+        </div>
+
+        <div>
+          <label class="block text-[10px] font-bold uppercase text-zinc-400 mb-1">Exam Formula / Pattern</label>
+          <input type="text" id="vocab-input-formula" placeholder="e.g. Subject + remain + [adj]" class="w-full px-3 py-2 rounded-xl border border-zinc-200 text-xs font-mono select-text" />
+        </div>
+
+        <div>
+          <label class="block text-[10px] font-bold uppercase text-zinc-400 mb-1">Original Sentence & Page</label>
+          <textarea id="vocab-input-sentence" rows="2" class="w-full px-3 py-2 rounded-xl border border-zinc-200 bg-zinc-50 text-xs italic select-text"></textarea>
+        </div>
+
+        <div class="flex gap-2 pt-1">
+          <button onclick="closeVocabDetailSheet()" class="flex-1 py-2.5 rounded-xl border border-zinc-200 text-xs font-bold text-zinc-600">Cancel</button>
+          <button onclick="saveVocabFromSheet()" class="flex-1 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold">Save to Note</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ===================================================================== -->
+    <!-- MODAL: JSON BACKUP INSPECTOR                                          -->
+    <!-- ===================================================================== -->
+    <div id="json-preview-modal" class="hidden fixed sm:absolute inset-0 z-50 bg-black/60 backdrop-blur-[2px] flex items-end sm:items-center justify-center">
+      <div class="bg-white text-zinc-900 w-full sm:max-w-[410px] rounded-t-3xl sm:rounded-3xl shadow-2xl p-5 max-h-[85vh] flex flex-col space-y-3">
+        <div class="flex items-center justify-between border-b border-zinc-100 pb-2.5">
+          <div>
+            <h3 class="text-sm font-extrabold text-zinc-950">JSON Vault Export Preview</h3>
+            <p id="json-preview-size" class="text-[10px] font-mono text-zinc-500">0 KB • Valid JSON</p>
+          </div>
+          <button onclick="closeJsonPreviewModal()" class="p-1.5 rounded-full bg-zinc-100 text-zinc-500 hover:text-zinc-900">
+            <i data-lucide="x" class="w-4 h-4"></i>
+          </button>
+        </div>
+        <pre id="json-preview-code" class="flex-1 overflow-auto p-3 rounded-2xl bg-zinc-950 text-emerald-300 font-mono text-[10px] leading-relaxed select-text max-h-80"></pre>
+        <div class="flex gap-2 pt-1">
+          <button onclick="copyBackupJSON()" class="flex-1 py-2.5 rounded-xl bg-zinc-100 hover:bg-zinc-200 text-zinc-900 text-xs font-bold">Copy JSON</button>
+          <button onclick="exportBackupJSON()" class="flex-1 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold">Download .json</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ===================================================================== -->
+    <!-- MODAL: SAFE DATA RESET CONFIRMATION                                   -->
+    <!-- ===================================================================== -->
+    <div id="reset-modal" class="hidden fixed sm:absolute inset-0 z-50 bg-black/60 backdrop-blur-[2px] flex items-center justify-center p-4">
+      <div class="bg-white text-zinc-900 w-full max-w-[350px] rounded-3xl shadow-2xl p-5 space-y-4">
+        <div class="w-10 h-10 rounded-2xl bg-red-100 text-red-600 flex items-center justify-center">
+          <i data-lucide="alert-triangle" class="w-5 h-5"></i>
+        </div>
+        <div>
+          <h3 class="text-base font-extrabold text-zinc-950">Safe Data Reset</h3>
+          <p class="text-xs text-zinc-500 mt-1">Choose whether to restore default starter books or wipe everything cleanly. Tip: Export a JSON backup first.</p>
+        </div>
+        <div class="space-y-2">
+          <button onclick="performReset('defaults')" class="w-full py-2.5 px-3 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-white text-xs font-bold">
+            Reset to Starter Books & Clear Notes
+          </button>
+          <button onclick="performReset('empty')" class="w-full py-2.5 px-3 rounded-xl border border-red-300 text-red-600 hover:bg-red-50 text-xs font-bold">
+            Erase Everything (Empty Vault)
+          </button>
+          <button onclick="closeResetModal()" class="w-full py-2 px-3 rounded-xl text-zinc-500 hover:bg-zinc-100 text-xs font-semibold">
+            Cancel
+          </button>
+        </div>
+      </div>
+    </div>
+
+  </div>
+
+  <!-- ======================================================================= -->
+  <!-- APPLICATION LOGIC (OFFLINE STORAGE, MULTI-FORMAT PARSER, TTS, READER)   -->
+  <!-- ======================================================================= -->
+  <script>
+    if (window.pdfjsLib) {
+      pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+    }
+
+    const STORAGE_KEY = 'foliovault_offline_state_v1';
+
+    const NAV_LAYOUT_LABELS = {
+      minimal: "Minimal Clean",
+      glass: "Glassmorphism",
+      floating: "Floating Pill",
+      pill: "Pill Highlight",
+      gradient: "Gradient Bold",
+      dock: "Dock Style"
+    };
+
+    const OFFLINE_DICTIONARY = {
+      "taciturn": {
+        pos: "Adjective",
+        pron: "/ˈtæs.ɪ.tɜːn/",
+        meaning: "Habitually reserved or uncommunicative in speech; saying little.",
+        usage: "Used to describe a person's quiet temperament or reluctant manner of speaking.",
+        formula: "Subject + remain / be + taciturn"
+      },
+      "ephemeral": {
+        pos: "Adjective",
+        pron: "/ɪˈfem.ər.əl/",
+        meaning: "Lasting for a very short time; transitory.",
+        usage: "Commonly pairs with nouns like beauty, fame, trends, or moments.",
+        formula: "an + ephemeral + [noun]"
+      },
+      "ubiquitous": {
+        pos: "Adjective",
+        pron: "/juːˈbɪk.wɪ.təs/",
+        meaning: "Present, appearing, or found everywhere.",
+        usage: "Often used in formal writing to describe widespread technology or phenomena.",
+        formula: "become + ubiquitous + in + [place/context]"
+      },
+      "serendipity": {
+        pos: "Noun",
+        pron: "/ˌser.ənˈdɪp.ə.ti/",
+        meaning: "The occurrence of finding valuable or pleasant things by chance.",
+        usage: "Refers to fortunate accidents rather than planned outcomes.",
+        formula: "by pure + serendipity"
+      },
+      "resilient": {
+        pos: "Adjective",
+        pron: "/rɪˈzɪl.i.ənt/",
+        meaning: "Able to withstand or recover quickly from difficult conditions.",
+        usage: "Applies to people, ecosystems, systems, or materials.",
+        formula: "prove + resilient + against/to + [challenge]"
+      },
+      "stoic": {
+        pos: "Adjective / Noun",
+        pron: "/ˈstəʊ.ɪk/",
+        meaning: "Enduring pain and hardship without showing feelings or complaining.",
+        usage: "Describes calm self-control under pressure.",
+        formula: "maintain a + stoic + demeanor/expression"
+      },
+      "luminous": {
+        pos: "Adjective",
+        pron: "/ˈluː.mɪ.nəs/",
+        meaning: "Full of or shedding light; bright or shining, especially in the dark.",
+        usage: "Used both literally for light sources and figuratively for clarity.",
+        formula: "luminous + [object/sky/prose]"
+      },
+      "pragmatic": {
+        pos: "Adjective",
+        pron: "/præɡˈmæt.ɪk/",
+        meaning: "Dealing with things sensibly and realistically in a way that is based on practical rather than theoretical considerations.",
+        usage: "Contrasted with idealistic or dogmatic approaches.",
+        formula: "take a + pragmatic + approach to + [problem]"
+      },
+      "melancholy": {
+        pos: "Noun / Adjective",
+        pron: "/ˈmel.ən.kɒl.i/",
+        meaning: "A feeling of pensive sadness, typically with no obvious cause.",
+        usage: "Frequently appears in literary prose and character descriptions.",
+        formula: "a sense of + melancholy"
+      },
+      "audacious": {
+        pos: "Adjective",
+        pron: "/ɔːˈdeɪ.ʃəs/",
+        meaning: "Showing a willingness to take surprisingly bold risks.",
+        usage: "Can be admiring (bold/daring) or critical (impudent).",
+        formula: "an + audacious + plan/move"
+      },
+      "zenith": {
+        pos: "Noun",
+        pron: "/ˈzen.ɪθ/",
+        meaning: "The time at which something is most powerful or successful; the highest point.",
+        usage: "Often paired with 'at the zenith of'.",
+        formula: "at the + zenith + of + [career/power]"
+      },
+      "cove": {
+        pos: "Noun",
+        pron: "/kəʊv/",
+        meaning: "A small sheltered bay along a coastline.",
+        usage: "Common in maritime and coastal settings.",
+        formula: "sheltered + cove"
+      }
+    };
+
+    function createDefaultBooks() {
+      return [
+        {
+          id: "book-treasure-island",
+          title: "Treasure Island",
+          author: "Robert Louis Stevenson",
+          category: "Novels",
+          format: "EPUB",
+          coverGradient: "from-amber-700 via-orange-800 to-stone-900",
+          lastPage: 1,
+          lastScroll: 0,
+          lastOpened: Date.now() - 1000 * 60 * 15,
+          bookmarks: [1],
+          highlights: ["taciturn"],
+          pages: [
+            {
+              title: "Chapter 1: The Old Sea-dog at the Admiral Benbow",
+              content: `Squire Trelawney, Dr. Livesey, and the rest of these gentlemen having asked me to write down the whole particulars about Treasure Island, from the beginning to the end, keeping nothing back but the bearings of the island, and that only because there is still treasure not yet lifted, I take up my pen in the year of grace 17--, and go back to the time when my father kept the Admiral Benbow inn and the brown old seaman with the sabre cut first took up his lodging under our roof.\n\nHe was a silent man by custom. All day he walked around the cove, or upon the cliffs with a brass telescope; all evening he sat in the corner of the parlour next to the fire and drank rum and water very strong. Mostly he would not speak when spoken to, only a sudden taciturn stare and blow through his nose like a fog-horn; and we and the people who came about our house soon learned to let him be.`
+            },
+            {
+              title: "Chapter 2: Black Dog Appears and Disappears",
+              content: `It was not very long after this that there occurred the first of the mysterious events that rid us at last of the captain, though not, as you will see, of his affairs. It was a bitter cold winter, with long, hard frosts and heavy gales; and it was plain from the first that my poor father was little likely to see the spring.\n\nOne January morning, very early—a pinching, frosty morning—the cove all grey with hoar-frost, the ripple lapping softly on the stones, the sun still low and only touching the hilltops and shining far to seaward—the captain had risen earlier than usual and set out down the beach, his cutlass swinging under the broad skirts of the old blue coat, his brass telescope under his arm, his hat tilted back upon his head.`
+            },
+            {
+              title: "Chapter 3: The Black Spot",
+              content: `About noon I stopped at the captain's door with some cooling drinks and medicines. He was lying very much as we had left him, only a little higher, and he seemed both weak and excited.\n\n"Jim," he said, "you're the only one here that's worth anything, and you know I've been always good to you. Never a month but I've given you a silver fourpenny for yourself. And now you see, mate, I'm pretty low, and deserted by all; and Jim, you'll bring me one noggin of rum, now, won't you, matey?"`
+            }
+          ]
+        },
+        {
+          id: "book-art-of-focus",
+          title: "The Art of Deep Focus",
+          author: "Elena Vance",
+          category: "Books",
+          format: "PDF",
+          coverGradient: "from-indigo-600 via-blue-700 to-slate-900",
+          lastPage: 1,
+          lastScroll: 0,
+          lastOpened: Date.now() - 1000 * 60 * 60 * 3,
+          bookmarks: [],
+          highlights: ["ubiquitous", "pragmatic"],
+          pages: [
+            {
+              title: "1. Attention in an Age of Noise",
+              content: `Modern digital environments are engineered to fragment human attention. Notifications, infinite feeds, and background alerts have become ubiquitous across every waking hour.\n\nTo reclaim cognitive depth, a reader must adopt a pragmatic architecture of solitude: removing visual clutter, silencing non-essential status indicators, and engaging with one line of thought at a time. When distraction vanishes, comprehension compounds.`
+            },
+            {
+              title: "2. Active Lexical Encoding",
+              content: `Passive reading creates the illusion of familiarity, whereas active lexical capture builds permanent recall. Whenever you encounter an unfamiliar word in context, pausing for three seconds to save its original sentence anchors the meaning to a vivid narrative memory.\n\nReviewing just two captured words each day prevents cognitive overload while steadily expanding expressive precision.`
+            }
+          ]
+        },
+        {
+          id: "book-chronicles-aethel",
+          title: "Chronicles of the Astral Library",
+          author: "Haruto Kurosawa",
+          category: "Light Novels",
+          format: "DOCX",
+          coverGradient: "from-violet-600 via-purple-800 to-zinc-950",
+          lastPage: 1,
+          lastScroll: 0,
+          lastOpened: Date.now() - 1000 * 60 * 60 * 24,
+          bookmarks: [],
+          highlights: ["luminous", "ephemeral"],
+          pages: [
+            {
+              title: "Prologue: Ink of Starlight",
+              content: `Above the floating archives of Aethelgard, lantern-moths drifted through corridors of towering oak shelves. Ren adjusted his spectacles and opened the brass-clasped ledger resting on the podium.\n\nEach page glowed with luminous silver script that shifted whenever a reader spoke a forgotten word aloud. "Magic here is ephemeral," the head archivist warned him softly. "Only what you write down in your own notebook remains when dawn breaks."`
+            },
+            {
+              title: "Chapter 1: The Quiet Apprentice",
+              content: `Despite the storm battering the stained-glass dome, Ren remained resilient through the night, indexing manuscripts from fallen kingdoms and testing their pronunciations under his breath.`
+            }
+          ]
+        },
+        {
+          id: "book-blade-drift",
+          title: "Blade & Drift — Vol. 01",
+          author: "K. Takahashi",
+          category: "Manga/Comics",
+          format: "CBZ",
+          coverGradient: "from-zinc-800 via-neutral-900 to-black",
+          lastPage: 1,
+          lastScroll: 0,
+          lastOpened: Date.now() - 1000 * 60 * 60 * 48,
+          bookmarks: [],
+          highlights: [],
+          isComic: true,
+          pages: [
+            {
+              title: "Episode 1 — Page 1: Rooftop Signal",
+              caption: "SFX: KRA-KOOM! — 'The eastern gate has fallen. Keep your blade steady and watch the horizon!'",
+              panelTheme: "rain-rooftop"
+            },
+            {
+              title: "Episode 1 — Page 2: Silent Vow",
+              caption: "'Even if the storm erases every trail, our promise stays carved in steel.'",
+              panelTheme: "moon-stance"
+            }
+          ]
+        }
+      ];
+    }
+
+    function createDefaultNotes() {
+      return [
+        {
+          id: "note-1",
+          bookId: "book-treasure-island",
+          bookName: "Treasure Island",
+          word: "taciturn",
+          pos: "Adjective",
+          pron: "/ˈtæs.ɪ.tɜːn/",
+          meaning: "Habitually reserved or uncommunicative in speech; saying little.",
+          usage: "Used to describe a person's quiet temperament or reluctant manner of speaking.",
+          formula: "Subject + remain / be + taciturn",
+          sentence: "Mostly he would not speak when spoken to, only a sudden taciturn stare and blow through his nose like a fog-horn.",
+          page: 1,
+          status: "needs_practice",
+          createdAt: Date.now() - 3600000
+        },
+        {
+          id: "note-2",
+          bookId: "book-art-of-focus",
+          bookName: "The Art of Deep Focus",
+          word: "ubiquitous",
+          pos: "Adjective",
+          pron: "/juːˈbɪk.wɪ.təs/",
+          meaning: "Present, appearing, or found everywhere.",
+          usage: "Commonly pairs with nouns like beauty, fame, trends, or moments.",
+          formula: "become + ubiquitous + in + [place/context]",
+          sentence: "Notifications, infinite feeds, and background alerts have become ubiquitous across every waking hour.",
+          page: 1,
+          status: "needs_practice",
+          createdAt: Date.now() - 7200000
+        },
+        {
+          id: "note-3",
+          bookId: "book-chronicles-aethel",
+          bookName: "Chronicles of the Astral Library",
+          word: "ephemeral",
+          pos: "Adjective",
+          pron: "/ɪˈfem.ər.əl/",
+          meaning: "Lasting for a very short time; transitory.",
+          usage: "Commonly pairs with nouns like beauty, fame, trends, or moments.",
+          formula: "an + ephemeral + [noun]",
+          sentence: "Magic here is ephemeral, the head archivist warned him softly.",
+          page: 1,
+          status: "learned",
+          createdAt: Date.now() - 86400000
+        }
+      ];
+    }
+
+    // Main Application State
+    let state = {
+      books: [],
+      notes: [],
+      activeCategory: "All",
+      libraryView: "grid",
+      selectedNotebookBookName: null,
+      toastStyle: "pill",
+      navLayout: "minimal", // 'minimal' | 'glass' | 'floating' | 'pill' | 'gradient' | 'dock'
+      highlightPrefs: {
+        wordColor: "#FDE047",
+        quoteColor: "#60A5FA",
+        likeColor: "#4ADE80",
+        autoWrapQuotes: true
+      },
+      reader: {
+        isOpen: false,
+        bookId: null,
+        pageIndex: 0,
+        hudVisible: false,
+        theme: "sepia",
+        appTheme: "light",
+        fontSize: 18,
+        lineHeight: 1.72,
+        zoom: 1.0,
+        tocTab: "chapters"
+      },
+      selection: {
+        text: "",
+        sentence: "",
+        page: 1
+      },
+      revision: {
+        dateKey: new Date().toISOString().slice(0, 10),
+        dailyWordIds: [],
+        completedTodayIds: [],
+        flippedMap: {}
+      }
+    };
+
+    const runtimePdfDocs = {};
+
+    // =========================================================================
+    // SAFE ICON RENDERER
+    // =========================================================================
+    const FALLBACK_SVG_PATHS = {
+      "wifi": '<path d="M5 12.55a11 11 0 0 1 14.08 0"/><path d="M1.42 9a16 16 0 0 1 21.16 0"/><path d="M8.53 16.11a6 6 0 0 1 6.95 0"/><line x1="12" y1="20" x2="12.01" y2="20"/>',
+      "battery-charging": '<path d="M15 7h1a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2h-2"/><path d="M6 7H4a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h1"/><path d="m11 7-3 5h4l-3 5"/><line x1="22" y1="11" x2="22" y2="13"/>',
+      "palette": '<circle cx="13.5" cy="6.5" r=".5" fill="currentColor"/><circle cx="17.5" cy="10.5" r=".5" fill="currentColor"/><circle cx="8.5" cy="7.5" r=".5" fill="currentColor"/><circle cx="6.5" cy="12.5" r=".5" fill="currentColor"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z"/>',
+      "arrow-up-down": '<path d="m21 16-4 4-4-4"/><path d="M17 20V4"/><path d="m3 8 4-4 4 4"/><path d="M7 4v16"/>',
+      "layout-grid": '<rect width="7" height="7" x="3" y="3" rx="1"/><rect width="7" height="7" x="14" y="3" rx="1"/><rect width="7" height="7" x="14" y="14" rx="1"/><rect width="7" height="7" x="3" y="14" rx="1"/>',
+      "list": '<line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/>',
+      "search": '<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>',
+      "x-circle": '<circle cx="12" cy="12" r="10"/><path d="m15 9-6 6"/><path d="m9 9 6 6"/>',
+      "x": '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
+      "plus": '<path d="M5 12h14"/><path d="M12 5v14"/>',
+      "trash-2": '<path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/><line x1="10" y1="11" x2="10" y2="17"/><line x1="14" y1="11" x2="14" y2="17"/>',
+      "book-open": '<path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/>',
+      "book-x": '<path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/><path d="m14.5 7-5 5"/><path d="m9.5 7 5 5"/>',
+      "library": '<path d="m16 6 4 14"/><path d="M12 6v14"/><path d="M8 8v12"/><path d="M4 4v16"/>',
+      "folder-heart": '<path d="M11 20H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H20a2 2 0 0 1 2 2v1.5"/><path d="M21.29 14.7a2.43 2.43 0 0 0-2.65-.52c-.3.12-.57.3-.8.53l-.34.34-.35-.34a2.43 2.43 0 0 0-2.65-.53c-.3.12-.56.3-.79.53-.95.94-1 2.53.2 3.74L17.5 22l3.6-3.55c1.2-1.21 1.14-2.8.19-3.74Z"/>',
+      "sparkles": '<path d="m12 3-1.912 5.813a2 2 0 0 1-1.275 1.275L3 12l5.813 1.912a2 2 0 0 1 1.275 1.275L12 21l1.912-5.813a2 2 0 0 1 1.275-1.275L21 12l-5.813-1.912a2 2 0 0 1-1.275-1.275L12 3Z"/>',
+      "sliders-horizontal": '<line x1="21" y1="4" x2="14" y2="4"/><line x1="10" y1="4" x2="3" y2="4"/><line x1="21" y1="12" x2="12" y2="12"/><line x1="8" y1="12" x2="3" y2="12"/><line x1="21" y1="20" x2="16" y2="20"/><line x1="12" y1="20" x2="3" y2="20"/><line x1="14" y1="2" x2="14" y2="6"/><line x1="8" y1="10" x2="8" y2="14"/><line x1="16" y1="18" x2="16" y2="22"/>',
+      "arrow-left": '<path d="m12 19-7-7 7-7"/><path d="M19 12H5"/>',
+      "chevron-left": '<path d="m15 18-6-6 6-6"/>',
+      "chevron-right": '<path d="m9 18 6-6-6-6"/>',
+      "bookmark": '<path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z"/>',
+      "folder-plus": '<path d="M12 10v6"/><path d="M9 13h6"/><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/>',
+      "volume-2": '<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/>',
+      "highlighter": '<path d="m9 11-6 6v3h9l3-3"/><path d="m22 12-4.6 4.6a2 2 0 0 1-2.8 0l-5.2-5.2a2 2 0 0 1 0-2.8L14 4"/>',
+      "book-marked": '<path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/><polyline points="10 2 10 10 13 7 16 10 16 2"/>',
+      "pencil": '<path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/>',
+      "arrow-up-right": '<path d="M7 7h10v10"/><path d="M7 17 17 7"/>',
+      "flame": '<path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z"/>',
+      "eye": '<path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/>',
+      "refresh-cw": '<path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/>',
+      "check-circle-2": '<circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/>',
+      "hard-drive": '<line x1="22" y1="12" x2="2" y2="12"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/><line x1="6" y1="16" x2="6.01" y2="16"/><line x1="10" y1="16" x2="10.01" y2="16"/>',
+      "download": '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/>',
+      "upload": '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/>',
+      "rotate-ccw": '<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/>',
+      "file-up": '<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M12 12v6"/><path d="m15 15-3-3-3 3"/>',
+      "file-text": '<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><line x1="10" y1="9" x2="8" y2="9"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/>',
+      "clock": '<circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>',
+      "files": '<path d="M20 7h-3a2 2 0 0 1-2-2V2"/><path d="M9 18a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h7l4 4v10a2 2 0 0 1-2 2Z"/><path d="M3 7.6v12.8A1.6 1.6 0 0 0 4.6 22h9.8"/>',
+      "file-code": '<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="m10 13-2 2 2 2"/><path d="m14 17 2-2-2-2"/>',
+      "copy": '<rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>',
+      "loader-2": '<path d="M21 12a9 9 0 1 1-6.219-8.56"/>',
+      "alert-triangle": '<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/>'
+    };
+
+    function refreshIcons() {
+      if (window.lucide && typeof window.lucide.createIcons === "function") {
+        try {
+          window.lucide.createIcons();
+          return;
+        } catch (e) {}
+      }
+      document.querySelectorAll("[data-lucide]").forEach(el => {
+        const name = el.getAttribute("data-lucide");
+        const cls = el.getAttribute("class") || "w-4 h-4";
+        const paths = FALLBACK_SVG_PATHS[name] || '<circle cx="12" cy="12" r="8"/>';
+        el.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="${cls}">${paths}</svg>`;
+      });
+    }
+
+    // =========================================================================
+    // PERSISTENCE & INITIALIZATION
+    // =========================================================================
+    function loadState() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          state.books = Array.isArray(parsed.books) ? parsed.books : createDefaultBooks();
+          state.notes = Array.isArray(parsed.notes) ? parsed.notes : createDefaultNotes();
+          state.libraryView = parsed.libraryView || "grid";
+          state.toastStyle = parsed.toastStyle || "pill";
+          state.navLayout = parsed.navLayout || "minimal";
+          if (parsed.highlightPrefs) {
+            state.highlightPrefs = { ...state.highlightPrefs, ...parsed.highlightPrefs };
+          }
+          if (parsed.reader) {
+            state.reader.theme = parsed.reader.theme || "sepia";
+            state.reader.appTheme = parsed.reader.appTheme || "light";
+            state.reader.fontSize = parsed.reader.fontSize || 18;
+            state.reader.lineHeight = parsed.reader.lineHeight || 1.72;
+            state.reader.zoom = parsed.reader.zoom || 1.0;
+          }
+          if (parsed.revision) {
+            state.revision = parsed.revision;
+          }
+        } else {
+          state.books = createDefaultBooks();
+          state.notes = createDefaultNotes();
+          saveState();
+        }
+      } catch (err) {
+        console.error("Failed to load local state:", err);
+        state.books = createDefaultBooks();
+        state.notes = createDefaultNotes();
+      }
+      applyAppTheme();
+      applyNavLayout();
+      applyHighlightColorVariables();
+      syncToastStyleButtons();
+      ensureDailyRevisionQueue();
+    }
+
+    function saveState() {
+      try {
+        const serializableBooks = state.books.map(b => {
+          const copy = { ...b };
+          delete copy._pdfDoc;
+          return copy;
+        });
+
+        localStorage.setItem(STORAGE_KEY, JSON.stringify({
+          books: serializableBooks,
+          notes: state.notes,
+          libraryView: state.libraryView,
+          toastStyle: state.toastStyle,
+          navLayout: state.navLayout,
+          highlightPrefs: state.highlightPrefs,
+          reader: {
+            theme: state.reader.theme,
+            appTheme: state.reader.appTheme,
+            fontSize: state.reader.fontSize,
+            lineHeight: state.reader.lineHeight,
+            zoom: state.reader.zoom
+          },
+          revision: state.revision
+        }));
+        updateStorageIndicators();
+      } catch (e) {
+        showToast("Storage warning: Export a JSON backup.", "error");
+      }
+    }
+
+    // =========================================================================
+    // NAVIGATION BAR LAYOUT SWITCHER
+    // =========================================================================
+    function setNavLayout(layoutKey) {
+      state.navLayout = layoutKey;
+      applyNavLayout();
+      saveState();
+      showToast(`Nav Layout: ${NAV_LAYOUT_LABELS[layoutKey] || layoutKey}`, "info");
+    }
+
+    function applyNavLayout() {
+      const nav = document.getElementById("bottom-nav-bar");
+      if (!nav) return;
+      const layout = state.navLayout || "minimal";
+      nav.classList.remove(
+        "nav-layout-minimal",
+        "nav-layout-glass",
+        "nav-layout-floating",
+        "nav-layout-pill",
+        "nav-layout-gradient",
+        "nav-layout-dock"
+      );
+      nav.classList.add(`nav-layout-${layout}`);
+
+      const badge = document.getElementById("active-nav-layout-badge");
+      if (badge) {
+        badge.textContent = NAV_LAYOUT_LABELS[layout] || "Minimal Clean";
+      }
+
+      document.querySelectorAll(".nav-layout-btn").forEach(btn => {
+        const isCurrent = btn.getAttribute("data-nav-layout-btn") === layout;
+        btn.classList.toggle("ring-2", isCurrent);
+        btn.classList.toggle("ring-indigo-500", isCurrent);
+        btn.classList.toggle("border-indigo-400", isCurrent);
+      });
+    }
+
+    function applyAppTheme() {
+      const shell = document.getElementById("app-shell");
+      if (!shell) return;
+      const t = state.reader.appTheme || "light";
+      shell.classList.remove("app-theme-light", "app-theme-sepia", "app-theme-dark", "app-theme-oled");
+      shell.classList.add(`app-theme-${t}`);
+
+      const badge = document.getElementById("active-app-theme-badge");
+      if (badge) {
+        badge.textContent = t.charAt(0).toUpperCase() + t.slice(1);
+      }
+
+      document.querySelectorAll(".app-theme-btn").forEach(btn => {
+        const isCurrent = btn.getAttribute("data-app-theme-btn") === t;
+        btn.classList.toggle("ring-2", isCurrent);
+        btn.classList.toggle("ring-indigo-500", isCurrent);
+      });
+    }
+
+    function setAppAndReaderTheme(themeName) {
+      state.reader.appTheme = themeName;
+      state.reader.theme = themeName;
+      applyAppTheme();
+      applyReaderThemeAndTypography();
+      saveState();
+      showToast(`Theme: ${themeName.toUpperCase()}`, "info");
+    }
+
+    function cycleAppTheme() {
+      const order = ["light", "sepia", "dark", "oled"];
+      const idx = order.indexOf(state.reader.appTheme || "light");
+      const next = order[(idx + 1) % order.length];
+      setAppAndReaderTheme(next);
+    }
+
+    function setToastStyle(styleName) {
+      state.toastStyle = styleName;
+      syncToastStyleButtons();
+      saveState();
+      if (styleName !== "off") {
+        showToast(`Notification style: ${styleName.toUpperCase()}`, "info");
+      }
+    }
+
+    function syncToastStyleButtons() {
+      document.querySelectorAll(".toast-style-btn").forEach(btn => {
+        const active = btn.getAttribute("data-toast-btn") === (state.toastStyle || "pill");
+        btn.classList.toggle("ring-2", active);
+        btn.classList.toggle("ring-indigo-500", active);
+        btn.classList.toggle("border-indigo-400", active);
+      });
+    }
+
+    function hexToRgba(hex, alpha) {
+      const clean = (hex || "#FDE047").replace("#", "");
+      const num = parseInt(clean.length === 3 ? clean.split("").map(c => c + c).join("") : clean, 16);
+      const r = (num >> 16) & 255;
+      const g = (num >> 8) & 255;
+      const b = num & 255;
+      return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+    }
+
+    function applyHighlightColorVariables() {
+      const root = document.documentElement;
+      const { wordColor, quoteColor, likeColor } = state.highlightPrefs;
+
+      root.style.setProperty("--hl-word-bg-light", hexToRgba(wordColor, 0.42));
+      root.style.setProperty("--hl-word-border", wordColor);
+      root.style.setProperty("--hl-word-bg-dark", hexToRgba(wordColor, 0.34));
+      root.style.setProperty("--hl-word-border-dark", wordColor);
+
+      root.style.setProperty("--hl-quote-bg-light", hexToRgba(quoteColor, 0.36));
+      root.style.setProperty("--hl-quote-border", quoteColor);
+      root.style.setProperty("--hl-quote-bg-dark", hexToRgba(quoteColor, 0.36));
+      root.style.setProperty("--hl-quote-border-dark", quoteColor);
+
+      root.style.setProperty("--hl-like-bg-light", hexToRgba(likeColor, 0.38));
+      root.style.setProperty("--hl-like-border", likeColor);
+      root.style.setProperty("--hl-like-bg-dark", hexToRgba(likeColor, 0.34));
+      root.style.setProperty("--hl-like-border-dark", likeColor);
+
+      const syncMap = [
+        ["preview-dot-word", wordColor],
+        ["toolbar-dot-word", wordColor],
+        ["preview-dot-quote", quoteColor],
+        ["toolbar-dot-quote", quoteColor],
+        ["preview-dot-like", likeColor],
+        ["toolbar-dot-like", likeColor]
+      ];
+      syncMap.forEach(([id, col]) => {
+        const el = document.getElementById(id);
+        if (el) el.style.backgroundColor = col;
+      });
+
+      const pickerW = document.getElementById("picker-color-word");
+      const pickerQ = document.getElementById("picker-color-quote");
+      const pickerL = document.getElementById("picker-color-like");
+      if (pickerW) pickerW.value = wordColor;
+      if (pickerQ) pickerQ.value = quoteColor;
+      if (pickerL) pickerL.value = likeColor;
+    }
+
+    function updateCategoryColor(categoryKey, hexColor) {
+      if (categoryKey === "word") state.highlightPrefs.wordColor = hexColor;
+      if (categoryKey === "quote") state.highlightPrefs.quoteColor = hexColor;
+      if (categoryKey === "like") state.highlightPrefs.likeColor = hexColor;
+      applyHighlightColorVariables();
+      saveState();
+      if (state.reader.isOpen) renderReaderPage();
+      if (!document.getElementById("tab-notebook").classList.contains("hidden")) renderNotebook();
+      showToast(`Updated ${categoryKey.toUpperCase()} color`, "success");
+    }
+
+    function resetHighlightColors() {
+      state.highlightPrefs = {
+        wordColor: "#FDE047",
+        quoteColor: "#60A5FA",
+        likeColor: "#4ADE80",
+        autoWrapQuotes: true
+      };
+      applyHighlightColorVariables();
+      saveState();
+      if (state.reader.isOpen) renderReaderPage();
+      showToast("Highlight colors reset", "info");
+    }
+
+    function updateClock() {
+      const now = new Date();
+      const el = document.getElementById("status-clock");
+      if (el) {
+        el.textContent = now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
+      }
+    }
+
+    function showToast(message, type = "success") {
+      if (state.toastStyle === "off") return;
+
+      const container = document.getElementById("toast-container");
+      container.innerHTML = "";
+
+      const toast = document.createElement("div");
+      const styleMode = state.toastStyle || "pill";
+      const currentTheme = state.reader.appTheme || "light";
+      const isLightOrSepia = currentTheme === "light" || currentTheme === "sepia";
+
+      const dotColor = type === "error"
+        ? "bg-red-400"
+        : type === "info"
+        ? "bg-sky-400"
+        : "bg-emerald-400";
+
+      // High-contrast surface & explicit text color so Light/White theme text is always sharp and legible
+      const surfaceStyle = isLightOrSepia
+        ? "background-color: #09090B; color: #FFFFFF; border-color: rgba(255, 255, 255, 0.14);"
+        : "background-color: #F4F4F5; color: #09090B; border-color: rgba(0, 0, 0, 0.12);";
+
+      if (styleMode === "bar") {
+        toast.className = "pointer-events-auto flex items-center gap-2 px-3 py-1.5 rounded-lg border-l-2 border-indigo-500 shadow-lg text-[11px] font-semibold toast-anim-bar backdrop-blur-md";
+        toast.setAttribute("style", surfaceStyle);
+        toast.innerHTML = `<span class="truncate max-w-[260px]">${escapeHtml(message)}</span>`;
+      } else if (styleMode === "fade") {
+        toast.className = "pointer-events-auto flex items-center gap-2 px-3.5 py-2 rounded-full border shadow-lg text-[11px] font-semibold toast-anim-fade backdrop-blur-md";
+        toast.setAttribute("style", surfaceStyle);
+        toast.innerHTML = `<span class="w-1.5 h-1.5 rounded-full ${dotColor} shrink-0"></span><span class="truncate max-w-[270px]">${escapeHtml(message)}</span>`;
+      } else {
+        toast.className = "pointer-events-auto flex items-center gap-2 px-3.5 py-2 rounded-full border shadow-xl text-[11px] font-bold toast-anim-pill backdrop-blur-md";
+        toast.setAttribute("style", surfaceStyle);
+        toast.innerHTML = `<span class="w-2 h-2 rounded-full ${dotColor} shrink-0"></span><span class="truncate max-w-[270px]">${escapeHtml(message)}</span>`;
+      }
+
+      container.appendChild(toast);
+
+      setTimeout(() => {
+        toast.style.transition = "opacity 0.18s ease";
+        toast.style.opacity = "0";
+        setTimeout(() => toast.remove(), 190);
+      }, 1900);
+    }
+
+    function escapeHtml(str) {
+      if (!str) return "";
+      return String(str)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    // =========================================================================
+    // NAVIGATION TABS
+    // =========================================================================
+    function switchMainTab(tabName) {
+      const tabs = ["library", "notebook", "revision", "settings"];
+      tabs.forEach(t => {
+        document.getElementById(`tab-${t}`).classList.toggle("hidden", t !== tabName);
+      });
+
+      document.querySelectorAll(".nav-tab-btn").forEach(btn => {
+        const isCurrent = btn.getAttribute("data-tab") === tabName;
+        btn.classList.toggle("nav-tab-active", isCurrent);
+        btn.classList.toggle("text-zinc-950", isCurrent);
+        btn.classList.toggle("font-bold", isCurrent);
+        btn.classList.toggle("text-zinc-400", !isCurrent);
+        btn.classList.toggle("font-medium", !isCurrent);
+      });
+
+      if (tabName === "library") renderLibrary();
+      if (tabName === "notebook") renderNotebook();
+      if (tabName === "revision") renderRevision();
+      if (tabName === "settings") renderSettingsStats();
+    }
+
+    // =========================================================================
+    // PILLAR 1: LIBRARY, CATEGORIES, SEARCH, SORT & MULTI-FORMAT IMPORT
+    // =========================================================================
+    const CATEGORIES = ["All", "Books", "Novels", "Light Novels", "Manga/Comics"];
+
+    function renderCategoryChips() {
+      const container = document.getElementById("category-chips");
+      container.innerHTML = CATEGORIES.map(cat => {
+        const active = state.activeCategory === cat;
+        const count = cat === "All"
+          ? state.books.length
+          : state.books.filter(b => b.category === cat).length;
+        return `
+          <button onclick="selectCategory('${cat}')"
+            class="px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition flex items-center gap-1.5 ${
+              active
+                ? "bg-zinc-950 text-white shadow-sm"
+                : "bg-zinc-100 text-zinc-600 hover:bg-zinc-200/80"
+            }">
+            <span>${cat}</span>
+            <span class="text-[10px] ${active ? "text-zinc-400" : "text-zinc-400"}">${count}</span>
+          </button>
+        `;
+      }).join("");
+    }
+
+    function selectCategory(cat) {
+      state.activeCategory = cat;
+      renderLibrary();
+    }
+
+    function toggleLibraryView() {
+      state.libraryView = state.libraryView === "grid" ? "list" : "grid";
+      syncHomeModeButtons();
+      saveState();
+      renderLibrary();
+    }
+
+    function activateHomeMode(mode) {
+      const sortSelect = document.getElementById("library-sort");
+      if (mode === "recent") {
+        if (sortSelect) sortSelect.value = "recent";
+        state.libraryView = "grid";
+      } else if (mode === "files") {
+        state.libraryView = "list";
+      }
+      syncHomeModeButtons();
+      saveState();
+      renderLibrary();
+    }
+
+    function syncHomeModeButtons() {
+      const isFileView = state.libraryView === "list";
+      const btnRecent = document.getElementById("btn-home-recent");
+      const btnFiles = document.getElementById("btn-home-files");
+      const viewToggleBtn = document.getElementById("btn-view-toggle");
+
+      if (btnRecent && btnFiles) {
+        btnRecent.className = !isFileView
+          ? "flex-1 flex items-center justify-center gap-1.5 py-1.5 px-3 rounded-xl bg-zinc-950 text-white text-[11px] font-bold transition"
+          : "flex-1 flex items-center justify-center gap-1.5 py-1.5 px-3 rounded-xl bg-zinc-100 hover:bg-zinc-200/80 text-zinc-700 text-[11px] font-bold transition";
+        btnFiles.className = isFileView
+          ? "flex-1 flex items-center justify-center gap-1.5 py-1.5 px-3 rounded-xl bg-zinc-950 text-white text-[11px] font-bold transition"
+          : "flex-1 flex items-center justify-center gap-1.5 py-1.5 px-3 rounded-xl bg-zinc-100 hover:bg-zinc-200/80 text-zinc-700 text-[11px] font-bold transition";
+      }
+
+      if (viewToggleBtn) {
+        viewToggleBtn.innerHTML = `<i data-lucide="${isFileView ? "layout-grid" : "list"}" class="w-4 h-4"></i>`;
+      }
+    }
+
+    function getBookProgressPercent(book) {
+      const total = Math.max(1, book.totalPages || (book.pages ? book.pages.length : 1));
+      const current = Math.min(total, Math.max(1, book.lastPage || 1));
+      if (total === 1) return current >= 1 && book.lastOpened ? 100 : 0;
+      return Math.round(((current - 1) / (total - 1)) * 100);
+    }
+
+    function renderLibrary() {
+      renderCategoryChips();
+      const query = (document.getElementById("library-search").value || "").trim().toLowerCase();
+      document.getElementById("clear-lib-search").classList.toggle("hidden", !query);
+
+      const sortBy = document.getElementById("library-sort").value;
+      let filtered = state.books.filter(book => {
+        const matchesCat = state.activeCategory === "All" || book.category === state.activeCategory;
+        const matchesSearch = !query ||
+          book.title.toLowerCase().includes(query) ||
+          (book.author || "").toLowerCase().includes(query) ||
+          (book.format || "").toLowerCase().includes(query);
+        return matchesCat && matchesSearch;
+      });
+
+      filtered.sort((a, b) => {
+        if (sortBy === "title") return a.title.localeCompare(b.title);
+        if (sortBy === "progress") return getBookProgressPercent(b) - getBookProgressPercent(a);
+        return (b.lastOpened || 0) - (a.lastOpened || 0);
+      });
+
+      document.getElementById("library-subtitle").textContent =
+        `${filtered.length} ${filtered.length === 1 ? "item" : "items"} • Offline Vault`;
+
+      const container = document.getElementById("library-list-container");
+      if (filtered.length === 0) {
+        container.innerHTML = `
+          <div class="flex flex-col items-center justify-center text-center py-16 px-4">
+            <div class="w-12 h-12 rounded-2xl bg-zinc-100 text-zinc-400 flex items-center justify-center mb-3">
+              <i data-lucide="book-x" class="w-6 h-6"></i>
+            </div>
+            <h3 class="text-sm font-bold text-zinc-800">No books match your filter</h3>
+            <p class="text-xs text-zinc-500 mt-1">Try switching categories or tap <strong>+ Import File</strong> to add PDF, DOCX, EPUB, or CBZ files.</p>
+          </div>
+        `;
+        refreshIcons();
+        return;
+      }
+
+      if (state.libraryView === "grid") {
+        container.innerHTML = `
+          <div class="grid grid-cols-2 gap-3.5">
+            ${filtered.map(book => {
+              const pct = getBookProgressPercent(book);
+              const totalP = book.totalPages || (book.pages ? book.pages.length : 1);
+              const noteCount = state.notes.filter(n => n.bookName === book.title).length;
+              return `
+                <div onclick="openBook('${book.id}')" class="group bg-white rounded-2xl border border-zinc-200/80 overflow-hidden shadow-sm hover:shadow-md transition cursor-pointer flex flex-col">
+                  <div class="relative h-40 bg-gradient-to-br ${book.coverGradient || 'from-zinc-700 to-zinc-950'} p-3.5 flex flex-col justify-between text-white">
+                    <div class="flex items-center justify-between">
+                      <span class="px-2 py-0.5 rounded-md bg-black/40 backdrop-blur-sm text-[9px] font-extrabold tracking-wider uppercase">${escapeHtml(book.format)}</span>
+                      <button onclick="event.stopPropagation(); deleteBook('${book.id}')" title="Remove book" class="opacity-70 hover:opacity-100 p-1 rounded-lg bg-black/30">
+                        <i data-lucide="trash-2" class="w-3 h-3"></i>
+                      </button>
+                    </div>
+                    <div>
+                      <p class="text-[10px] text-white/75 font-medium truncate">${escapeHtml(book.category)}</p>
+                      <h3 class="text-sm font-extrabold leading-snug line-clamp-2 mt-0.5">${escapeHtml(book.title)}</h3>
+                    </div>
+                    <div class="w-full h-1 bg-white/20 rounded-full overflow-hidden">
+                      <div class="h-full bg-white rounded-full" style="width: ${pct}%"></div>
+                    </div>
+                  </div>
+                  <div class="p-3 flex-1 flex flex-col justify-between">
+                    <p class="text-[11px] text-zinc-500 truncate">${escapeHtml(book.author || "Local Import")}</p>
+                    <div class="flex items-center justify-between mt-2 pt-2 border-t border-zinc-100 text-[10px] font-bold">
+                      <span class="text-zinc-600">P.${book.lastPage || 1}/${totalP} (${pct}%)</span>
+                      <span class="text-indigo-600">${noteCount} words</span>
+                    </div>
+                  </div>
+                </div>
+              `;
+            }).join("")}
+          </div>
+        `;
+      } else {
+        container.innerHTML = `
+          <div class="space-y-2.5">
+            ${filtered.map(book => {
+              const pct = getBookProgressPercent(book);
+              const totalP = book.totalPages || (book.pages ? book.pages.length : 1);
+              const noteCount = state.notes.filter(n => n.bookName === book.title).length;
+              return `
+                <div onclick="openBook('${book.id}')" class="bg-white rounded-2xl border border-zinc-200/80 p-3 flex items-center gap-3 shadow-sm hover:border-zinc-400 transition cursor-pointer">
+                  <div class="w-12 h-16 rounded-xl bg-gradient-to-br ${book.coverGradient || 'from-zinc-700 to-zinc-950'} text-white p-1.5 flex flex-col justify-between shrink-0">
+                    <span class="text-[8px] font-extrabold bg-black/40 px-1 rounded self-start">${escapeHtml(book.format)}</span>
+                    <span class="text-[9px] font-bold leading-tight line-clamp-2">${escapeHtml(book.title)}</span>
+                  </div>
+                  <div class="flex-1 min-w-0">
+                    <div class="flex items-center gap-1.5">
+                      <span class="text-[10px] font-bold text-indigo-600">${escapeHtml(book.category)}</span>
+                      <span class="text-zinc-300">•</span>
+                      <span class="text-[10px] text-zinc-400">${noteCount} saved words</span>
+                    </div>
+                    <h3 class="text-sm font-extrabold text-zinc-950 truncate">${escapeHtml(book.title)}</h3>
+                    <p class="text-[11px] text-zinc-500 truncate">${escapeHtml(book.author || "Local Document")}</p>
+                    <div class="flex items-center gap-2 mt-1.5">
+                      <div class="flex-1 h-1.5 bg-zinc-100 rounded-full overflow-hidden">
+                        <div class="h-full bg-zinc-900 rounded-full" style="width: ${pct}%"></div>
+                      </div>
+                      <span class="text-[10px] font-bold text-zinc-600">P.${book.lastPage || 1}/${totalP}</span>
+                    </div>
+                  </div>
+                  <button onclick="event.stopPropagation(); deleteBook('${book.id}')" class="p-2 text-zinc-400 hover:text-red-600">
+                    <i data-lucide="trash-2" class="w-4 h-4"></i>
+                  </button>
+                </div>
+              `;
+            }).join("")}
+          </div>
+        `;
+      }
+
+      refreshIcons();
+    }
+
+    function deleteBook(bookId) {
+      const book = state.books.find(b => b.id === bookId);
+      if (!book) return;
+      state.books = state.books.filter(b => b.id !== bookId);
+      saveState();
+      renderLibrary();
+      showToast(`Removed "${book.title}"`, "info");
+    }
+
+    // File Import Modal & Multi-Format Parsing
+    function openImportModal() {
+      document.getElementById("import-status-box").classList.add("hidden");
+      document.getElementById("file-import-input").value = "";
+      document.getElementById("import-modal").classList.remove("hidden");
+    }
+
+    function closeImportModal() {
+      document.getElementById("import-modal").classList.add("hidden");
+    }
+
+    async function handleFileImport(event) {
+      const file = event.target.files[0];
+      if (!file) return;
+
+      const ext = file.name.split(".").pop().toLowerCase();
+      const allowed = ["pdf", "doc", "docx", "epub", "cbz", "cbr", "txt", "md"];
+      if (!allowed.includes(ext)) {
+        showToast(`Unsupported format (.${ext})`, "error");
+        return;
+      }
+
+      const category = document.getElementById("import-category-select").value;
+      const statusBox = document.getElementById("import-status-box");
+      const statusText = document.getElementById("import-status-text");
+      statusBox.classList.remove("hidden");
+      statusText.textContent = `Importing "${file.name}" (${ext.toUpperCase()})...`;
+
+      const cleanTitle = file.name.replace(/\.[^/.]+$/, "").replace(/[_-]+/g, " ");
+      const bookId = "book-" + Date.now();
+      const gradients = [
+        "from-emerald-700 via-teal-800 to-zinc-950",
+        "from-sky-700 via-indigo-800 to-slate-950",
+        "from-rose-700 via-red-900 to-zinc-950",
+        "from-amber-600 via-yellow-800 to-stone-950"
+      ];
+      const coverGradient = gradients[state.books.length % gradients.length];
+
+      try {
+        if (ext === "pdf") {
+          const arrayBuffer = await file.arrayBuffer();
+          if (window.pdfjsLib) {
+            const pdfDoc = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+            runtimePdfDocs[bookId] = pdfDoc;
+            const totalPages = pdfDoc.numPages;
+            const pages = [];
+            const maxExtract = Math.min(totalPages, 50);
+            for (let p = 1; p <= maxExtract; p++) {
+              const page = await pdfDoc.getPage(p);
+              const textContent = await page.getTextContent();
+              const pageStr = textContent.items.map(it => it.str).join(" ").replace(/\s+/g, " ").trim();
+              pages.push({
+                title: `Page ${p}`,
+                content: pageStr || `[Page ${p} rendered via PDF canvas]`
+              });
+            }
+            state.books.unshift({
+              id: bookId,
+              title: cleanTitle,
+              author: "Imported PDF",
+              category,
+              format: "PDF",
+              coverGradient,
+              lastPage: 1,
+              lastScroll: 0,
+              lastOpened: Date.now(),
+              totalPages: pages.length,
+              bookmarks: [],
+              highlights: [],
+              pages
+            });
+          } else {
+            throw new Error("PDF engine unavailable offline.");
+          }
+        } else if (ext === "docx" || ext === "epub") {
+          const arrayBuffer = await file.arrayBuffer();
+          const pages = [];
+          if (window.JSZip) {
+            const zip = await JSZip.loadAsync(arrayBuffer);
+            if (ext === "docx" && zip.file("word/document.xml")) {
+              const xmlStr = await zip.file("word/document.xml").async("string");
+              const parser = new DOMParser();
+              const xmlDoc = parser.parseFromString(xmlStr, "application/xml");
+              const paragraphs = Array.from(xmlDoc.getElementsByTagName("w:p"))
+                .map(p => Array.from(p.getElementsByTagName("w:t")).map(t => t.textContent).join(""))
+                .filter(Boolean);
+              const fullText = paragraphs.join("\n\n");
+              chunkTextIntoPages(fullText || "Empty DOCX document.", pages);
+            } else if (ext === "epub") {
+              const htmlFiles = Object.keys(zip.files)
+                .filter(name => /\.(xhtml|html|htm)$/i.test(name) && !name.includes("nav"))
+                .sort();
+              for (const fname of htmlFiles.slice(0, 40)) {
+                const rawHtml = await zip.file(fname).async("string");
+                const doc = new DOMParser().parseFromString(rawHtml, "text/html");
+                const txt = (doc.body ? doc.body.innerText : "").replace(/\n{3,}/g, "\n\n").trim();
+                if (txt.length > 20) {
+                  pages.push({
+                    title: fname.split("/").pop().replace(/\.[^/.]+$/, ""),
+                    content: txt
+                  });
+                }
+              }
+            }
+          }
+          if (pages.length === 0) {
+            pages.push({ title: "Document Content", content: `Imported ${cleanTitle} (${ext.toUpperCase()}). Select any word to save to notes/${cleanTitle}/.` });
+          }
+          state.books.unshift({
+            id: bookId,
+            title: cleanTitle,
+            author: `Imported ${ext.toUpperCase()}`,
+            category,
+            format: ext.toUpperCase(),
+            coverGradient,
+            lastPage: 1,
+            lastScroll: 0,
+            lastOpened: Date.now(),
+            bookmarks: [],
+            highlights: [],
+            pages
+          });
+        } else if (ext === "cbz" || ext === "cbr") {
+          const pages = [];
+          if (ext === "cbz" && window.JSZip) {
+            const arrayBuffer = await file.arrayBuffer();
+            const zip = await JSZip.loadAsync(arrayBuffer);
+            const imgFiles = Object.keys(zip.files)
+              .filter(name => /\.(jpg|jpeg|png|webp|gif)$/i.test(name))
+              .sort();
+            for (const imgName of imgFiles.slice(0, 30)) {
+              const base64 = await zip.file(imgName).async("base64");
+              const mime = imgName.toLowerCase().endsWith("png") ? "image/png" : "image/jpeg";
+              pages.push({
+                title: imgName.split("/").pop(),
+                imageUrl: `data:${mime};base64,${base64}`,
+                caption: `${cleanTitle} — ${imgName.split("/").pop()}`
+              });
+            }
+          }
+          if (pages.length === 0) {
+            pages.push({
+              title: `${cleanTitle} — Page 1`,
+              caption: ext === "cbr"
+                ? "CBR RAR archive imported. Panel viewer active — select any caption word to save to notes."
+                : "CBZ comic archive imported.",
+              panelTheme: "rain-rooftop"
+            });
+          }
+          state.books.unshift({
+            id: bookId,
+            title: cleanTitle,
+            author: `Imported ${ext.toUpperCase()}`,
+            category: "Manga/Comics",
+            format: ext.toUpperCase(),
+            coverGradient,
+            isComic: true,
+            lastPage: 1,
+            lastScroll: 0,
+            lastOpened: Date.now(),
+            bookmarks: [],
+            highlights: [],
+            pages
+          });
+        } else {
+          const rawText = await file.text();
+          const cleaned = rawText.replace(/[^\x09\x0A\x0D\x20-\x7E\u00A0-\u024F]/g, " ").replace(/\s{3,}/g, "\n\n").trim();
+          const pages = [];
+          chunkTextIntoPages(cleaned || `Imported ${cleanTitle}`, pages);
+          state.books.unshift({
+            id: bookId,
+            title: cleanTitle,
+            author: `Imported ${ext.toUpperCase()}`,
+            category,
+            format: ext.toUpperCase(),
+            coverGradient,
+            lastPage: 1,
+            lastScroll: 0,
+            lastOpened: Date.now(),
+            bookmarks: [],
+            highlights: [],
+            pages
+          });
+        }
+
+        saveState();
+        closeImportModal();
+        renderLibrary();
+        showToast(`Imported "${cleanTitle}"`, "success");
+      } catch (err) {
+        console.error(err);
+        statusBox.classList.add("hidden");
+        showToast(`Import failed: ${err.message || "Invalid file"}`, "error");
+      }
+    }
+
+    function chunkTextIntoPages(fullText, pagesOut) {
+      const words = fullText.split(/\s+/);
+      const chunkSize = 240;
+      for (let i = 0; i < words.length; i += chunkSize) {
+        const slice = words.slice(i, i + chunkSize).join(" ");
+        pagesOut.push({
+          title: `Section ${pagesOut.length + 1}`,
+          content: slice
+        });
+      }
+    }
+
+    // =========================================================================
+    // PILLAR 4B: SETTINGS, STORAGE METER, JSON BACKUP / RESTORE & SAFE RESET
+    // =========================================================================
+    function formatBytes(bytes) {
+      if (!bytes || bytes <= 0) return "0 B";
+      if (bytes < 1024) return `${bytes} B`;
+      if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+      return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+    }
+
+    function getByteLength(str) {
+      try {
+        return new Blob([str]).size;
+      } catch (e) {
+        return (str || "").length * 2;
+      }
+    }
+
+    function updateStorageIndicators() {
+      const serializableBooks = state.books.map(b => {
+        const copy = { ...b };
+        delete copy._pdfDoc;
+        return copy;
+      });
+      const booksBytes = getByteLength(JSON.stringify(serializableBooks));
+      const notesBytes = getByteLength(JSON.stringify(state.notes));
+      const prefsBytes = getByteLength(JSON.stringify({
+        reader: state.reader,
+        highlightPrefs: state.highlightPrefs,
+        revision: state.revision,
+        toastStyle: state.toastStyle,
+        navLayout: state.navLayout
+      }));
+      const rawStored = localStorage.getItem(STORAGE_KEY) || "";
+      const totalBytes = rawStored ? getByteLength(rawStored) : (booksBytes + notesBytes + prefsBytes);
+      const quotaBytes = 5 * 1024 * 1024;
+      const pct = Math.min(100, Number(((totalBytes / quotaBytes) * 100).toFixed(2)));
+
+      const statusPill = document.getElementById("status-storage-pill");
+      if (statusPill) {
+        statusPill.textContent = `${formatBytes(totalBytes)} (${pct}%)`;
+      }
+
+      const totalLabel = document.getElementById("storage-total-label");
+      const progressBar = document.getElementById("storage-progress-bar");
+      const booksEl = document.getElementById("storage-books-size");
+      const notesEl = document.getElementById("storage-notes-size");
+      const prefsEl = document.getElementById("storage-prefs-size");
+
+      if (totalLabel) totalLabel.textContent = `${formatBytes(totalBytes)} / 5.0 MB (${pct}%)`;
+      if (progressBar) progressBar.style.width = `${Math.max(pct > 0 ? 3 : 0, pct)}%`;
+      if (booksEl) booksEl.textContent = formatBytes(booksBytes);
+      if (notesEl) notesEl.textContent = formatBytes(notesBytes);
+      if (prefsEl) prefsEl.textContent = formatBytes(prefsBytes);
+    }
+
+    function renderSettingsStats() {
+      document.getElementById("stat-books-count").textContent = state.books.length;
+      document.getElementById("stat-notes-count").textContent = state.notes.length;
+      document.getElementById("stat-mastered-count").textContent = state.notes.filter(n => n.status === "learned").length;
+
+      updateStorageIndicators();
+
+      applyNavLayout();
+      applyHighlightColorVariables();
+      syncToastStyleButtons();
+    }
+
+    function buildBackupJsonString() {
+      const notesByBookFolder = {};
+      state.notes.forEach(n => {
+        const folderPath = `notes/${n.bookName}/`;
+        if (!notesByBookFolder[folderPath]) notesByBookFolder[folderPath] = [];
+        notesByBookFolder[folderPath].push(n);
+      });
+
+      const serializableBooks = state.books.map(b => {
+        const copy = { ...b };
+        delete copy._pdfDoc;
+        return copy;
+      });
+
+      const backupPayload = {
+        app: "FolioVault Offline Reader",
+        version: "1.0",
+        exportedAt: new Date().toISOString(),
+        books: serializableBooks,
+        notes: state.notes,
+        notesDirectory: notesByBookFolder,
+        highlightPrefs: state.highlightPrefs,
+        navLayout: state.navLayout,
+        readerSettings: state.reader
+      };
+
+      return JSON.stringify(backupPayload, null, 2);
+    }
+
+    function exportBackupJSON() {
+      const jsonStr = buildBackupJsonString();
+      const blob = new Blob([jsonStr], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `foliovault-backup-${new Date().toISOString().slice(0, 10)}.json`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      showToast("JSON backup downloaded", "success");
+    }
+
+    function openJsonPreviewModal() {
+      const jsonStr = buildBackupJsonString();
+      const sizeStr = formatBytes(getByteLength(jsonStr));
+      document.getElementById("json-preview-size").textContent = `${sizeStr} • ${state.books.length} books, ${state.notes.length} notes`;
+      document.getElementById("json-preview-code").textContent = jsonStr;
+      document.getElementById("json-preview-modal").classList.remove("hidden");
+    }
+
+    function closeJsonPreviewModal() {
+      document.getElementById("json-preview-modal").classList.add("hidden");
+    }
+
+    function copyBackupJSON() {
+      const jsonStr = buildBackupJsonString();
+      const ta = document.createElement("textarea");
+      ta.value = jsonStr;
+      ta.style.position = "fixed";
+      ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      ta.select();
+      try {
+        document.execCommand("copy");
+        showToast("JSON copied to clipboard", "success");
+      } catch (e) {
+        showToast("Could not copy JSON", "error");
+      }
+      ta.remove();
+    }
+
+    function importBackupJSON(event) {
+      const file = event.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = (e) => {
+        try {
+          const data = JSON.parse(e.target.result);
+          if (!Array.isArray(data.books) || !Array.isArray(data.notes)) {
+            throw new Error("Invalid backup file schema.");
+          }
+          state.books = data.books;
+          state.notes = data.notes;
+          if (data.navLayout) {
+            state.navLayout = data.navLayout;
+            applyNavLayout();
+          }
+          if (data.readerSettings) {
+            state.reader = { ...state.reader, ...data.readerSettings, isOpen: false };
+          }
+          ensureDailyRevisionQueue();
+          saveState();
+          renderSettingsStats();
+          showToast(`Restored ${state.books.length} books`, "success");
+        } catch (err) {
+          showToast("Invalid JSON backup", "error");
+        }
+      };
+      reader.readAsText(file);
+      event.target.value = "";
+    }
+
+    function openResetModal() {
+      document.getElementById("reset-modal").classList.remove("hidden");
+    }
+
+    function closeResetModal() {
+      document.getElementById("reset-modal").classList.add("hidden");
+    }
+
+    function performReset(mode) {
+      localStorage.removeItem(STORAGE_KEY);
+      state.selectedNotebookBookName = null;
+      if (mode === "defaults") {
+        state.books = createDefaultBooks();
+        state.notes = createDefaultNotes();
+        showToast("Reset to starter books", "info");
+      } else {
+        state.books = [];
+        state.notes = [];
+        showToast("All vault data erased", "info");
+      }
+      state.revision = {
+        dateKey: new Date().toISOString().slice(0, 10),
+        dailyWordIds: [],
+        completedTodayIds: [],
+        flippedMap: {}
+      };
+      ensureDailyRevisionQueue();
+      saveState();
+      closeResetModal();
+      renderSettingsStats();
+      renderLibrary();
+    }
+
+    // =========================================================================
+    // PILLAR 2: DISTRACTION-FREE FULL-SCREEN READER
+    // =========================================================================
+    let selectionDebounceTimer = null;
+
+    function getActiveBook() {
+      return state.books.find(b => b.id === state.reader.bookId) || null;
+    }
+
+    function openBook(bookId, targetPage = null) {
+      const book = state.books.find(b => b.id === bookId);
+      if (!book) return;
+
+      const totalPages = Math.max(1, book.pages ? book.pages.length : 1);
+      const pageNum = targetPage ? Math.min(totalPages, Math.max(1, targetPage)) : Math.min(totalPages, Math.max(1, book.lastPage || 1));
+
+      state.reader.isOpen = true;
+      state.reader.bookId = book.id;
+      state.reader.pageIndex = pageNum - 1;
+      state.reader.hudVisible = false;
+
+      book.lastOpened = Date.now();
+      book.lastPage = pageNum;
+      saveState();
+
+      document.getElementById("system-status-bar").classList.add("hidden");
+      document.getElementById("main-tabs-wrapper").classList.add("hidden");
+      document.getElementById("reader-view").classList.remove("hidden");
+
+      syncReaderHudVisibility();
+      applyReaderThemeAndTypography();
+      renderReaderPage();
+
+      const scrollEl = document.getElementById("reader-scroll-container");
+      if (scrollEl) {
+        scrollEl.scrollTop = targetPage ? 0 : (book.lastScroll || 0);
+      }
+
+      try {
+        history.pushState({ readerOpen: true }, "");
+      } catch (e) {}
+    }
+
+    function closeReader() {
+      const book = getActiveBook();
+      const scrollEl = document.getElementById("reader-scroll-container");
+      if (book && scrollEl) {
+        book.lastScroll = scrollEl.scrollTop;
+        saveState();
+      }
+
+      state.reader.isOpen = false;
+      hideSelectionToolbar();
+      closeReaderDrawer();
+
+      document.getElementById("reader-view").classList.add("hidden");
+      document.getElementById("system-status-bar").classList.remove("hidden");
+      document.getElementById("main-tabs-wrapper").classList.remove("hidden");
+      renderLibrary();
+    }
+
+    window.addEventListener("popstate", () => {
+      if (state.reader.isOpen) {
+        closeReader();
+      }
+    });
+
+    function syncReaderHudVisibility() {
+      const vis = state.reader.hudVisible;
+      document.getElementById("reader-top-hud").classList.toggle("hidden", !vis);
+      document.getElementById("reader-bottom-hud").classList.toggle("hidden", !vis);
+      document.getElementById("reader-floating-back-pill").classList.toggle("hidden", vis);
+    }
+
+    function handleReaderCanvasTap(event) {
+      const sel = window.getSelection();
+      if (sel && sel.toString().trim().length > 0) return;
+      if (event.target.closest("button, input, .vocab-highlight")) return;
+
+      hideSelectionToolbar();
+      closeReaderDrawer();
+      state.reader.hudVisible = !state.reader.hudVisible;
+      syncReaderHudVisibility();
+      refreshIcons();
+    }
+
+    function applyReaderThemeAndTypography() {
+      const readerEl = document.getElementById("reader-view");
+      if (!readerEl) return;
+      const t = state.reader.theme || "sepia";
+      readerEl.classList.remove("theme-light", "theme-sepia", "theme-dark", "theme-oled");
+      readerEl.classList.add(`theme-${t}`);
+    }
+
+    function setReaderTheme(themeName) {
+      state.reader.theme = themeName;
+      applyReaderThemeAndTypography();
+      saveState();
+    }
+
+    function adjustReaderFont(delta) {
+      state.reader.fontSize = Math.min(30, Math.max(13, (state.reader.fontSize || 18) + delta));
+      saveState();
+      renderReaderPage();
+    }
+
+    function adjustReaderLineHeight(delta) {
+      state.reader.lineHeight = Number(Math.min(2.3, Math.max(1.3, (state.reader.lineHeight || 1.72) + delta)).toFixed(2));
+      saveState();
+      renderReaderPage();
+    }
+
+    function adjustReaderZoom(delta) {
+      state.reader.zoom = Number(Math.min(2.0, Math.max(0.8, (state.reader.zoom || 1.0) + delta)).toFixed(1));
+      saveState();
+      renderReaderPage();
+    }
+
+    function changeReaderPage(delta) {
+      const book = getActiveBook();
+      if (!book) return;
+      const total = Math.max(1, book.pages.length);
+      const nextIdx = Math.min(total - 1, Math.max(0, state.reader.pageIndex + delta));
+      if (nextIdx === state.reader.pageIndex) return;
+      state.reader.pageIndex = nextIdx;
+      book.lastPage = nextIdx + 1;
+      book.lastScroll = 0;
+      saveState();
+      renderReaderPage();
+      const scrollEl = document.getElementById("reader-scroll-container");
+      if (scrollEl) scrollEl.scrollTop = 0;
+    }
+
+    function jumpToReaderPage(pageOneBased) {
+      const book = getActiveBook();
+      if (!book) return;
+      const total = Math.max(1, book.pages.length);
+      const clamped = Math.min(total, Math.max(1, pageOneBased || 1));
+      state.reader.pageIndex = clamped - 1;
+      book.lastPage = clamped;
+      book.lastScroll = 0;
+      saveState();
+      renderReaderPage();
+      const scrollEl = document.getElementById("reader-scroll-container");
+      if (scrollEl) scrollEl.scrollTop = 0;
+    }
+
+    function toggleReaderBookmark() {
+      const book = getActiveBook();
+      if (!book) return;
+      if (!Array.isArray(book.bookmarks)) book.bookmarks = [];
+      const currentPage = state.reader.pageIndex + 1;
+      const idx = book.bookmarks.indexOf(currentPage);
+      if (idx >= 0) {
+        book.bookmarks.splice(idx, 1);
+        showToast(`Removed bookmark on Page ${currentPage}`, "info");
+      } else {
+        book.bookmarks.push(currentPage);
+        book.bookmarks.sort((a, b) => a - b);
+        showToast(`Bookmarked Page ${currentPage}`, "success");
+      }
+      saveState();
+      updateReaderBookmarkIcon();
+    }
+
+    function updateReaderBookmarkIcon() {
+      const book = getActiveBook();
+      const btn = document.getElementById("btn-reader-bookmark");
+      if (!book || !btn) return;
+      const isMarked = (book.bookmarks || []).includes(state.reader.pageIndex + 1);
+      btn.classList.toggle("text-amber-500", isMarked);
+    }
+
+    function decorateTextWithMarks(rawText, book) {
+      let html = escapeHtml(rawText);
+      const marks = [];
+
+      state.notes
+        .filter(n => n.bookName === book.title && n.word)
+        .forEach(n => {
+          marks.push({ text: n.word, cat: n.category || "word", mode: "underline" });
+        });
+
+      (book.highlights || []).forEach(h => {
+        if (typeof h === "string") {
+          marks.push({ text: h, cat: "word", mode: "highlight" });
+        } else if (h && h.text) {
+          marks.push({ text: h.text, cat: h.cat || "word", mode: h.mode || "highlight" });
+        }
+      });
+
+      const seen = new Map();
+      marks.forEach(m => {
+        const key = m.text.toLowerCase();
+        if (!seen.has(key) || m.mode === "highlight") {
+          seen.set(key, m);
+        }
+      });
+
+      const sortedMarks = Array.from(seen.values()).sort((a, b) => b.text.length - a.text.length);
+      sortedMarks.forEach(m => {
+        const escapedTarget = escapeHtml(m.text).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+        if (!escapedTarget) return;
+        const regex = new RegExp(`(${escapedTarget})`, "gi");
+        html = html.replace(
+          regex,
+          `<span class="vocab-highlight" data-hl-cat="${m.cat}" data-style-mode="${m.mode}">$1</span>`
+        );
+      });
+
+      return html;
+    }
+
+    function renderReaderPage() {
+      const book = getActiveBook();
+      if (!book) return;
+
+      const pages = book.pages && book.pages.length > 0 ? book.pages : [{ title: "Page 1", content: "" }];
+      const total = pages.length;
+      const idx = Math.min(total - 1, Math.max(0, state.reader.pageIndex));
+      const pageObj = pages[idx];
+      const pageNum = idx + 1;
+      const pct = total <= 1 ? 100 : Math.round(((pageNum - 1) / (total - 1)) * 100);
+
+      document.getElementById("reader-book-title").textContent = book.title;
+      document.getElementById("reader-chapter-subtitle").textContent = pageObj.title || `Page ${pageNum}`;
+      document.getElementById("reader-whisper-footer").textContent = `Page ${pageNum} of ${total} · ${pct}%`;
+      document.getElementById("reader-hud-page-label").textContent = `Page ${pageNum} of ${total}`;
+      document.getElementById("reader-hud-pct-label").textContent = `${pct}% completed`;
+
+      const slider = document.getElementById("reader-page-slider");
+      slider.max = total;
+      slider.value = pageNum;
+      updateReaderBookmarkIcon();
+
+      const container = document.getElementById("reader-page-content");
+      const zoom = state.reader.zoom || 1.0;
+
+      if (book.isComic) {
+        container.innerHTML = `
+          <div style="transform: scale(${zoom}); transform-origin: top center;" class="space-y-4">
+            <div class="text-[11px] font-bold uppercase tracking-wider opacity-60">${escapeHtml(pageObj.title || `Panel ${pageNum}`)}</div>
+            ${
+              pageObj.imageUrl
+                ? `<img src="${pageObj.imageUrl}" alt="${escapeHtml(pageObj.title || "Manga panel")}" class="w-full rounded-2xl shadow-lg border border-black/10" />`
+                : `<div class="w-full h-80 rounded-2xl bg-gradient-to-br from-zinc-800 via-zinc-900 to-black text-white p-6 flex flex-col justify-between border border-white/10 shadow-xl">
+                    <span class="text-[10px] font-mono uppercase tracking-widest text-zinc-400">PANEL ${pageNum}</span>
+                    <div class="my-auto text-center space-y-2">
+                      <div class="text-3xl">⚔️</div>
+                      <p class="text-xs font-bold tracking-wide text-zinc-300">${escapeHtml(pageObj.title || "")}</p>
+                    </div>
+                    <div class="p-3 rounded-xl bg-white/10 backdrop-blur-sm text-xs leading-relaxed select-text">
+                      ${decorateTextWithMarks(pageObj.caption || "", book)}
+                    </div>
+                  </div>`
+            }
+            ${
+              pageObj.imageUrl && pageObj.caption
+                ? `<p class="p-3 rounded-xl bg-black/5 text-xs leading-relaxed select-text">${decorateTextWithMarks(pageObj.caption, book)}</p>`
+                : ""
+            }
+            <div class="flex items-center justify-between pt-4 border-t border-black/10 text-xs font-bold">
+              <button onclick="event.stopPropagation(); changeReaderPage(-1)" class="px-3 py-1.5 rounded-xl bg-black/5 ${pageNum <= 1 ? "opacity-30 pointer-events-none" : ""}">← Prev</button>
+              <span class="opacity-60">Page ${pageNum} / ${total}</span>
+              <button onclick="event.stopPropagation(); changeReaderPage(1)" class="px-3 py-1.5 rounded-xl bg-black/5 ${pageNum >= total ? "opacity-30 pointer-events-none" : ""}">Next →</button>
+            </div>
+          </div>
+        `;
+      } else {
+        const paragraphs = (pageObj.content || "")
+          .split(/\n\n+/)
+          .filter(Boolean)
+          .map(p => `<p class="mb-5">${decorateTextWithMarks(p, book)}</p>`)
+          .join("");
+
+        container.innerHTML = `
+          <div class="space-y-4">
+            <div class="border-b border-black/10 pb-3 mb-5">
+              <span class="text-[10px] font-bold uppercase tracking-widest opacity-55">PAGE ${pageNum}</span>
+              <h1 class="text-lg font-extrabold mt-0.5 leading-snug">${escapeHtml(pageObj.title || `Page ${pageNum}`)}</h1>
+            </div>
+            <div class="font-serif-reader select-text" style="font-size: ${state.reader.fontSize}px; line-height: ${state.reader.lineHeight};">
+              ${paragraphs}
+            </div>
+            <div class="flex items-center justify-between pt-6 mt-8 border-t border-black/10 text-xs font-bold">
+              <button onclick="event.stopPropagation(); changeReaderPage(-1)" class="px-3 py-1.5 rounded-xl bg-black/5 ${pageNum <= 1 ? "opacity-30 pointer-events-none" : ""}">← Prev</button>
+              <span class="opacity-60">Page ${pageNum} / ${total}</span>
+              <button onclick="event.stopPropagation(); changeReaderPage(1)" class="px-3 py-1.5 rounded-xl bg-black/5 ${pageNum >= total ? "opacity-30 pointer-events-none" : ""}">Next →</button>
+            </div>
+          </div>
+        `;
+      }
+
+      refreshIcons();
+    }
+
+    function toggleReaderDrawer(type) {
+      const panel = document.getElementById("reader-drawer-panel");
+      const titleEl = document.getElementById("reader-drawer-title");
+      const bodyEl = document.getElementById("reader-drawer-body");
+      const book = getActiveBook();
+      if (!book) return;
+
+      panel.classList.remove("hidden");
+
+      if (type === "toc") {
+        titleEl.textContent = "Contents & Bookmarks";
+        const bookmarksHtml = (book.bookmarks || []).length
+          ? `<div class="space-y-1.5">
+              <div class="text-[10px] font-bold uppercase opacity-60">Saved Bookmarks</div>
+              <div class="flex flex-wrap gap-1.5">
+                ${book.bookmarks.map(p => `<button onclick="jumpToReaderPage(${p}); closeReaderDrawer();" class="px-2.5 py-1 rounded-lg bg-amber-500/20 text-amber-700 text-xs font-bold">Page ${p}</button>`).join("")}
+              </div>
+            </div>`
+          : "";
+
+        bodyEl.innerHTML = `
+          ${bookmarksHtml}
+          <div class="space-y-1.5">
+            <div class="text-[10px] font-bold uppercase opacity-60">Chapters / Pages</div>
+            ${book.pages.map((pg, i) => `
+              <button onclick="jumpToReaderPage(${i + 1}); closeReaderDrawer();"
+                class="w-full text-left px-3 py-2 rounded-xl text-xs font-semibold flex items-center justify-between ${i === state.reader.pageIndex ? "bg-indigo-600 text-white" : "bg-black/5"}">
+                <span class="truncate">${escapeHtml(pg.title || `Page ${i + 1}`)}</span>
+                <span class="text-[10px] opacity-75 ml-2 shrink-0">P.${i + 1}</span>
+              </button>
+            `).join("")}
+          </div>
+        `;
+      } else if (type === "search") {
+        titleEl.textContent = "Search Inside Book";
+        bodyEl.innerHTML = `
+          <input type="text" id="in-book-search-input" oninput="runInBookSearch(this.value)" placeholder="Type word or phrase..."
+            class="w-full px-3 py-2 rounded-xl bg-black/5 border border-black/10 text-xs focus:outline-none select-text" />
+          <div id="in-book-search-results" class="space-y-1.5 text-xs">
+            <p class="opacity-60 text-[11px]">Enter a keyword to search across all ${book.pages.length} pages.</p>
+          </div>
+        `;
+        setTimeout(() => document.getElementById("in-book-search-input")?.focus(), 40);
+      } else if (type === "appearance") {
+        titleEl.textContent = "Reading Appearance";
+        bodyEl.innerHTML = `
+          <div class="grid grid-cols-4 gap-2">
+            <button onclick="setReaderTheme('light')" class="py-2 rounded-xl border border-zinc-300 bg-white text-zinc-900 text-xs font-bold">Light</button>
+            <button onclick="setReaderTheme('sepia')" class="py-2 rounded-xl border border-amber-300 bg-[#FAF4E6] text-[#2C241B] text-xs font-bold">Sepia</button>
+            <button onclick="setReaderTheme('dark')" class="py-2 rounded-xl border border-zinc-700 bg-[#12151C] text-zinc-100 text-xs font-bold">Dark</button>
+            <button onclick="setReaderTheme('oled')" class="py-2 rounded-xl border border-zinc-800 bg-black text-zinc-200 text-xs font-bold">OLED</button>
+          </div>
+          <div class="flex items-center justify-between pt-2">
+            <span class="text-xs font-bold">Font Size (${state.reader.fontSize}px)</span>
+            <div class="flex items-center gap-2">
+              <button onclick="adjustReaderFont(-2); toggleReaderDrawer('appearance');" class="px-3 py-1 rounded-lg bg-black/10 font-bold text-xs">A-</button>
+              <button onclick="adjustReaderFont(2); toggleReaderDrawer('appearance');" class="px-3 py-1 rounded-lg bg-black/10 font-bold text-xs">A+</button>
+            </div>
+          </div>
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-bold">Line Spacing (${state.reader.lineHeight})</span>
+            <div class="flex items-center gap-2">
+              <button onclick="adjustReaderLineHeight(-0.15); toggleReaderDrawer('appearance');" class="px-3 py-1 rounded-lg bg-black/10 font-bold text-xs">-</button>
+              <button onclick="adjustReaderLineHeight(0.15); toggleReaderDrawer('appearance');" class="px-3 py-1 rounded-lg bg-black/10 font-bold text-xs">+</button>
+            </div>
+          </div>
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-bold">Zoom (${Math.round((state.reader.zoom || 1) * 100)}%)</span>
+            <div class="flex items-center gap-2">
+              <button onclick="adjustReaderZoom(-0.1); toggleReaderDrawer('appearance');" class="px-3 py-1 rounded-lg bg-black/10 font-bold text-xs">-</button>
+              <button onclick="adjustReaderZoom(0.1); toggleReaderDrawer('appearance');" class="px-3 py-1 rounded-lg bg-black/10 font-bold text-xs">+</button>
+            </div>
+          </div>
+        `;
+      }
+      refreshIcons();
+    }
+
+    function closeReaderDrawer() {
+      document.getElementById("reader-drawer-panel").classList.add("hidden");
+    }
+
+    function runInBookSearch(query) {
+      const book = getActiveBook();
+      const resultsEl = document.getElementById("in-book-search-results");
+      if (!book || !resultsEl) return;
+      const q = (query || "").trim().toLowerCase();
+      if (!q) {
+        resultsEl.innerHTML = `<p class="opacity-60 text-[11px]">Type a keyword to search.</p>`;
+        return;
+      }
+      const hits = [];
+      book.pages.forEach((pg, i) => {
+        const text = `${pg.title || ""} ${pg.content || ""} ${pg.caption || ""}`;
+        const idx = text.toLowerCase().indexOf(q);
+        if (idx >= 0) {
+          const snippet = text.slice(Math.max(0, idx - 30), Math.min(text.length, idx + 70));
+          hits.push({ page: i + 1, snippet });
+        }
+      });
+
+      if (hits.length === 0) {
+        resultsEl.innerHTML = `<p class="opacity-60 text-[11px]">No matches found for "${escapeHtml(query)}".</p>`;
+        return;
+      }
+
+      resultsEl.innerHTML = hits.map(h => `
+        <button onclick="jumpToReaderPage(${h.page}); closeReaderDrawer();" class="w-full text-left p-2.5 rounded-xl bg-black/5 hover:bg-black/10 block">
+          <span class="text-[10px] font-bold text-indigo-600">Page ${h.page}</span>
+          <p class="text-[11px] opacity-80 truncate mt-0.5">...${escapeHtml(h.snippet)}...</p>
+        </button>
+      `).join("");
+    }
+
+    // =========================================================================
+    // PILLAR 3: WORD SELECTION, TTS AUDIO, HIGHLIGHTS & notes/<Book Name>/
+    // =========================================================================
+    function extractSentenceForSelection(fullText, selectedText) {
+      if (!fullText || !selectedText) return selectedText;
+      const idx = fullText.toLowerCase().indexOf(selectedText.toLowerCase());
+      if (idx < 0) return selectedText;
+      const before = fullText.slice(0, idx);
+      const after = fullText.slice(idx + selectedText.length);
+      const startMatch = Math.max(before.lastIndexOf("."), before.lastIndexOf("!"), before.lastIndexOf("?"), before.lastIndexOf("\n"));
+      const endCandidates = [after.indexOf("."), after.indexOf("!"), after.indexOf("?"), after.indexOf("\n")].filter(n => n >= 0);
+      const endOffset = endCandidates.length > 0 ? Math.min(...endCandidates) + 1 : after.length;
+      return (before.slice(startMatch + 1) + selectedText + after.slice(0, endOffset)).replace(/\s+/g, " ").trim();
+    }
+
+    function processActiveSelection() {
+      if (!state.reader.isOpen) return;
+      const sel = window.getSelection();
+      if (!sel || sel.rangeCount === 0 || sel.isCollapsed) {
+        hideSelectionToolbar();
+        return;
+      }
+
+      const rawSelected = sel.toString().replace(/\s+/g, " ").trim();
+      if (!rawSelected || rawSelected.length > 260) {
+        hideSelectionToolbar();
+        return;
+      }
+
+      const book = getActiveBook();
+      if (!book) return;
+      const pageObj = book.pages[state.reader.pageIndex] || {};
+      const pageText = pageObj.content || pageObj.caption || "";
+
+      state.selection = {
+        text: rawSelected,
+        sentence: extractSentenceForSelection(pageText, rawSelected),
+        page: state.reader.pageIndex + 1
+      };
+
+      const rect = sel.getRangeAt(0).getBoundingClientRect();
+      showSelectionToolbar(rect);
+    }
+
+    function showSelectionToolbar(rect) {
+      const toolbar = document.getElementById("selection-floating-toolbar");
+      if (!toolbar) return;
+
+      toolbar.classList.remove("hidden");
+      const toolbarWidth = toolbar.offsetWidth || 290;
+      const toolbarHeight = toolbar.offsetHeight || 44;
+
+      let top = rect.bottom + 14;
+      if (top + toolbarHeight > window.innerHeight - 16) {
+        top = Math.max(16, rect.top - toolbarHeight - 14);
+      }
+
+      const centerX = rect.left + rect.width / 2;
+      const minX = toolbarWidth / 2 + 12;
+      const maxX = window.innerWidth - toolbarWidth / 2 - 12;
+      const clampedX = Math.min(maxX, Math.max(minX, centerX));
+
+      toolbar.style.top = `${top}px`;
+      toolbar.style.left = `${clampedX}px`;
+    }
+
+    function hideSelectionToolbar() {
+      const toolbar = document.getElementById("selection-floating-toolbar");
+      if (toolbar) toolbar.classList.add("hidden");
+    }
+
+    document.addEventListener("selectionchange", () => {
+      if (!state.reader.isOpen) return;
+      clearTimeout(selectionDebounceTimer);
+      selectionDebounceTimer = setTimeout(processActiveSelection, 120);
+    });
+
+    function speakText(text) {
+      if (!text) return;
+      if ("speechSynthesis" in window) {
+        try {
+          window.speechSynthesis.cancel();
+          const utter = new SpeechSynthesisUtterance(text);
+          utter.rate = 0.95;
+          window.speechSynthesis.speak(utter);
+        } catch (e) {
+          showToast("Offline TTS unavailable", "error");
+        }
+      } else {
+        showToast("Text-to-speech not supported", "error");
+      }
+    }
+
+    function speakSelectedWord() {
+      speakText(state.selection.text);
+    }
+
+    function highlightSelectedWord(cat = "word") {
+      const book = getActiveBook();
+      const target = (state.selection.text || "").trim();
+      if (!book || !target) return;
+
+      if (!Array.isArray(book.highlights)) book.highlights = [];
+      const existingIdx = book.highlights.findIndex(h =>
+        (typeof h === "string" ? h : h.text).toLowerCase() === target.toLowerCase()
+      );
+
+      if (existingIdx >= 0) {
+        book.highlights[existingIdx] = { text: target, cat, mode: "highlight" };
+      } else {
+        book.highlights.push({ text: target, cat, mode: "highlight" });
+      }
+
+      saveState();
+      hideSelectionToolbar();
+      window.getSelection()?.removeAllRanges();
+      renderReaderPage();
+      showToast(`Highlighted (${cat})`, "success");
+    }
+
+    function quickSaveSelectedWord() {
+      const book = getActiveBook();
+      const rawWord = (state.selection.text || "").trim();
+      if (!book || !rawWord) return;
+
+      const lookup = OFFLINE_DICTIONARY[rawWord.toLowerCase()] || {};
+      const isPhrase = rawWord.split(/\s+/).length >= 4;
+
+      const existing = state.notes.find(
+        n => n.bookName === book.title && n.word.toLowerCase() === rawWord.toLowerCase()
+      );
+
+      if (existing) {
+        existing.page = state.selection.page;
+        existing.sentence = state.selection.sentence || existing.sentence;
+      } else {
+        state.notes.unshift({
+          id: "note-" + Date.now(),
+          bookId: book.id,
+          bookName: book.title,
+          word: rawWord,
+          category: isPhrase ? "quote" : "word",
+          pos: lookup.pos || "",
+          pron: lookup.pron || "",
+          meaning: lookup.meaning || "",
+          usage: lookup.usage || "",
+          formula: lookup.formula || "",
+          sentence: state.selection.sentence || rawWord,
+          page: state.selection.page,
+          status: "needs_practice",
+          createdAt: Date.now()
+        });
+      }
+
+      ensureDailyRevisionQueue();
+      saveState();
+      hideSelectionToolbar();
+      window.getSelection()?.removeAllRanges();
+      renderReaderPage();
+      showToast(`Saved to notes/${book.title}/`, "success");
+    }
+
+    function openVocabDetailSheet(existingNoteId = null) {
+      const modal = document.getElementById("vocab-detail-modal");
+      const editIdInput = document.getElementById("vocab-edit-note-id");
+
+      if (existingNoteId) {
+        const note = state.notes.find(n => n.id === existingNoteId);
+        if (!note) return;
+        editIdInput.value = note.id;
+        document.getElementById("vocab-sheet-folder-badge").textContent = `notes/${note.bookName}/`;
+        document.getElementById("vocab-sheet-word").textContent = note.word;
+        document.getElementById("vocab-input-pos").value = note.pos || "";
+        document.getElementById("vocab-input-pron").value = note.pron || "";
+        document.getElementById("vocab-input-meaning").value = note.meaning || "";
+        document.getElementById("vocab-input-usage").value = note.usage || "";
+        document.getElementById("vocab-input-formula").value = note.formula || "";
+        document.getElementById("vocab-input-sentence").value = note.sentence || "";
+      } else {
+        const book = getActiveBook();
+        const word = (state.selection.text || "").trim();
+        if (!book || !word) return;
+        const lookup = OFFLINE_DICTIONARY[word.toLowerCase()] || {};
+        editIdInput.value = "";
+        document.getElementById("vocab-sheet-folder-badge").textContent = `notes/${book.title}/`;
+        document.getElementById("vocab-sheet-word").textContent = word;
+        document.getElementById("vocab-input-pos").value = lookup.pos || "";
+        document.getElementById("vocab-input-pron").value = lookup.pron || "";
+        document.getElementById("vocab-input-meaning").value = lookup.meaning || "";
+        document.getElementById("vocab-input-usage").value = lookup.usage || "";
+        document.getElementById("vocab-input-formula").value = lookup.formula || "";
+        document.getElementById("vocab-input-sentence").value = state.selection.sentence || word;
+      }
+
+      hideSelectionToolbar();
+      modal.classList.remove("hidden");
+      refreshIcons();
+    }
+
+    function closeVocabDetailSheet() {
+      document.getElementById("vocab-detail-modal").classList.add("hidden");
+    }
+
+    function saveVocabFromSheet() {
+      const editId = document.getElementById("vocab-edit-note-id").value;
+      const pos = document.getElementById("vocab-input-pos").value.trim();
+      const pron = document.getElementById("vocab-input-pron").value.trim();
+      const meaning = document.getElementById("vocab-input-meaning").value.trim();
+      const usage = document.getElementById("vocab-input-usage").value.trim();
+      const formula = document.getElementById("vocab-input-formula").value.trim();
+      const sentence = document.getElementById("vocab-input-sentence").value.trim();
+
+      if (editId) {
+        const note = state.notes.find(n => n.id === editId);
+        if (note) {
+          note.pos = pos;
+          note.pron = pron;
+          note.meaning = meaning;
+          note.usage = usage;
+          note.formula = formula;
+          note.sentence = sentence;
+          showToast(`Updated "${note.word}"`, "success");
+        }
+      } else {
+        const book = getActiveBook();
+        const word = document.getElementById("vocab-sheet-word").textContent.trim();
+        if (!book || !word) return;
+        const isPhrase = word.split(/\s+/).length >= 4;
+
+        state.notes.unshift({
+          id: "note-" + Date.now(),
+          bookId: book.id,
+          bookName: book.title,
+          word,
+          category: isPhrase ? "quote" : "word",
+          pos,
+          pron,
+          meaning,
+          usage,
+          formula,
+          sentence,
+          page: state.selection.page,
+          status: "needs_practice",
+          createdAt: Date.now()
+        });
+        showToast(`Saved to notes/${book.title}/`, "success");
+      }
+
+      ensureDailyRevisionQueue();
+      saveState();
+      closeVocabDetailSheet();
+      if (state.reader.isOpen) renderReaderPage();
+      if (!document.getElementById("tab-notebook").classList.contains("hidden")) renderNotebook();
+    }
+
+    // =========================================================================
+    // SMART NOTEBOOK (Book Files -> Stored Words under notes/<Book Name>/)
+    // =========================================================================
+    function renderNotebook() {
+      const container = document.getElementById("notebook-content");
+      const pathDisplay = document.getElementById("notebook-path-display");
+      const totalBadge = document.getElementById("notebook-total-badge");
+      const query = (document.getElementById("notebook-search")?.value || "").trim().toLowerCase();
+
+      totalBadge.textContent = `${state.notes.length} ${state.notes.length === 1 ? "entry" : "entries"}`;
+
+      if (!state.selectedNotebookBookName) {
+        pathDisplay.textContent = "notes/ • Select a book file";
+
+        const bookMap = new Map();
+        state.books.forEach(b => {
+          bookMap.set(b.title, {
+            id: b.id,
+            title: b.title,
+            author: b.author || "Local File",
+            format: b.format || "DOC",
+            coverGradient: b.coverGradient || "from-zinc-700 to-zinc-950"
+          });
+        });
+        state.notes.forEach(n => {
+          if (n.bookName && !bookMap.has(n.bookName)) {
+            bookMap.set(n.bookName, {
+              id: n.bookId || "",
+              title: n.bookName,
+              author: "Saved Notes",
+              format: "NOTE",
+              coverGradient: "from-indigo-700 to-zinc-950"
+            });
+          }
+        });
+
+        const bookFiles = Array.from(bookMap.values()).filter(bf => {
+          if (!query) return true;
+          const matchingNotes = state.notes.some(
+            n => n.bookName === bf.title &&
+              (n.word.toLowerCase().includes(query) || (n.meaning || "").toLowerCase().includes(query))
+          );
+          return bf.title.toLowerCase().includes(query) || matchingNotes;
+        });
+
+        if (bookFiles.length === 0) {
+          container.innerHTML = `
+            <div class="text-center py-14 px-4">
+              <p class="text-xs font-bold text-zinc-700">No book files found</p>
+              <p class="text-[11px] text-zinc-400 mt-1">Import a book or select any word while reading to store it here.</p>
+            </div>
+          `;
+          return;
+        }
+
+        container.innerHTML = `
+          <div class="space-y-2.5">
+            ${bookFiles.map(bf => {
+              const bookNotes = state.notes.filter(n => n.bookName === bf.title);
+              const learnedCount = bookNotes.filter(n => n.status === "learned").length;
+              return `
+                <div onclick="openNotebookForBook('${bf.title.replace(/'/g, "\\'")}')"
+                  class="bg-white rounded-2xl border border-zinc-200/80 p-3.5 flex items-center gap-3.5 shadow-sm hover:border-indigo-400 transition cursor-pointer">
+                  <div class="w-12 h-16 rounded-xl bg-gradient-to-br ${bf.coverGradient} text-white p-1.5 flex flex-col justify-between shrink-0">
+                    <span class="text-[8px] font-extrabold bg-black/40 px-1 rounded self-start">${escapeHtml(bf.format)}</span>
+                    <span class="text-[9px] font-bold leading-tight line-clamp-2">${escapeHtml(bf.title)}</span>
+                  </div>
+                  <div class="flex-1 min-w-0">
+                    <span class="text-[10px] font-mono text-indigo-600 font-bold block truncate">notes/${escapeHtml(bf.title)}/</span>
+                    <h3 class="text-sm font-extrabold text-zinc-950 truncate mt-0.5">${escapeHtml(bf.title)}</h3>
+                    <div class="flex items-center gap-2 mt-1.5 text-[11px] font-semibold text-zinc-500">
+                      <span>${bookNotes.length} ${bookNotes.length === 1 ? "word" : "words"}</span>
+                      <span>•</span>
+                      <span class="text-emerald-600">${learnedCount} learned</span>
+                    </div>
+                  </div>
+                  <i data-lucide="chevron-right" class="w-4 h-4 text-zinc-400 shrink-0"></i>
+                </div>
+              `;
+            }).join("")}
+          </div>
+        `;
+        refreshIcons();
+        return;
+      }
+
+      const selectedBookTitle = state.selectedNotebookBookName;
+      pathDisplay.textContent = `notes/${selectedBookTitle}/`;
+
+      const targetBook = state.books.find(b => b.title === selectedBookTitle);
+      const filteredNotes = state.notes.filter(n => {
+        if (n.bookName !== selectedBookTitle) return false;
+        if (!query) return true;
+        return (
+          n.word.toLowerCase().includes(query) ||
+          (n.meaning || "").toLowerCase().includes(query) ||
+          (n.sentence || "").toLowerCase().includes(query)
+        );
+      });
+
+      const headerBar = `
+        <div class="flex items-center justify-between gap-2 bg-white p-3 rounded-2xl border border-zinc-200/80">
+          <button onclick="backToNotebookBookFiles()" class="flex items-center gap-1.5 text-xs font-bold text-zinc-800 hover:text-indigo-600">
+            <i data-lucide="arrow-left" class="w-4 h-4"></i>
+            <span>All Book Files</span>
+          </button>
+          ${
+            targetBook
+              ? `<button onclick="openBook('${targetBook.id}')" class="flex items-center gap-1 px-2.5 py-1 rounded-xl bg-indigo-50 text-indigo-700 text-[11px] font-bold">
+                  <span>Read</span>
+                  <i data-lucide="arrow-up-right" class="w-3.5 h-3.5"></i>
+                </button>`
+              : ""
+          }
+        </div>
+      `;
+
+      if (filteredNotes.length === 0) {
+        container.innerHTML = `
+          ${headerBar}
+          <div class="bg-white rounded-2xl border border-zinc-200/80 p-8 text-center space-y-1.5">
+            <p class="text-xs font-extrabold text-zinc-900">No saved words in this book yet</p>
+            <p class="text-[11px] text-zinc-500">Open the book, select any word or phrase, and tap <strong>Quick Save</strong>.</p>
+          </div>
+        `;
+        refreshIcons();
+        return;
+      }
+
+      container.innerHTML = `
+        ${headerBar}
+        <div class="space-y-3">
+          ${filteredNotes.map(note => {
+            const isLearned = note.status === "learned";
+            return `
+              <div class="bg-white rounded-2xl border border-zinc-200/80 p-4 shadow-sm space-y-2.5">
+                <div class="flex items-start justify-between gap-2">
+                  <div>
+                    <div class="flex items-center gap-2 flex-wrap">
+                      <h3 class="text-base font-extrabold text-zinc-950 select-text">${escapeHtml(note.word)}</h3>
+                      ${note.pos ? `<span class="px-2 py-0.5 rounded-md bg-zinc-100 text-zinc-600 text-[10px] font-bold">${escapeHtml(note.pos)}</span>` : ""}
+                      ${note.pron ? `<span class="text-[11px] font-mono text-zinc-400">${escapeHtml(note.pron)}</span>` : ""}
+                    </div>
+                  </div>
+                  <div class="flex items-center gap-1 shrink-0">
+                    <button onclick="speakText('${note.word.replace(/'/g, "\\'")}')" title="Listen" class="p-1.5 rounded-lg bg-zinc-100 hover:bg-zinc-200 text-zinc-700">
+                      <i data-lucide="volume-2" class="w-3.5 h-3.5"></i>
+                    </button>
+                    <button onclick="openVocabDetailSheet('${note.id}')" title="Edit" class="p-1.5 rounded-lg bg-zinc-100 hover:bg-zinc-200 text-zinc-700">
+                      <i data-lucide="pencil" class="w-3.5 h-3.5"></i>
+                    </button>
+                    <button onclick="deleteNoteEntry('${note.id}')" title="Delete" class="p-1.5 rounded-lg bg-zinc-100 hover:bg-red-50 text-zinc-500 hover:text-red-600">
+                      <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+                    </button>
+                  </div>
+                </div>
+
+                ${
+                  note.meaning
+                    ? `<p class="text-xs text-zinc-800 font-medium leading-relaxed select-text">${escapeHtml(note.meaning)}</p>`
+                    : `<p class="text-[11px] text-zinc-400 italic">No meaning added yet — tap edit to add notes.</p>`
+                }
+
+                ${
+                  note.formula
+                    ? `<div class="px-2.5 py-1.5 rounded-lg bg-indigo-50 text-indigo-800 font-mono text-[11px] font-semibold">Formula: ${escapeHtml(note.formula)}</div>`
+                    : ""
+                }
+
+                ${
+                  note.sentence
+                    ? `<blockquote class="p-2.5 rounded-xl bg-zinc-50 border-l-2 border-indigo-400 text-[11px] text-zinc-600 italic leading-relaxed select-text">"${escapeHtml(note.sentence)}"</blockquote>`
+                    : ""
+                }
+
+                <div class="flex items-center justify-between pt-2 border-t border-zinc-100">
+                  <button onclick="jumpFromNoteToBook('${note.id}')" class="inline-flex items-center gap-1 text-[11px] font-bold text-indigo-600 hover:underline">
+                    <span>Page ${note.page || 1}</span>
+                    <i data-lucide="arrow-up-right" class="w-3 h-3"></i>
+                  </button>
+                  <button onclick="toggleNoteMastery('${note.id}')"
+                    class="px-2.5 py-1 rounded-full text-[10px] font-bold transition ${
+                      isLearned
+                        ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                        : "bg-amber-50 text-amber-800 border border-amber-200"
+                    }">
+                    ${isLearned ? "✓ Learned" : "● Needs Practice"}
+                  </button>
+                </div>
+              </div>
+            `;
+          }).join("")}
+        </div>
+      `;
+
+      refreshIcons();
+    }
+
+    function openNotebookForBook(bookTitle) {
+      state.selectedNotebookBookName = bookTitle;
+      renderNotebook();
+    }
+
+    function backToNotebookBookFiles() {
+      state.selectedNotebookBookName = null;
+      renderNotebook();
+    }
+
+    function toggleNoteMastery(noteId) {
+      const note = state.notes.find(n => n.id === noteId);
+      if (!note) return;
+      note.status = note.status === "learned" ? "needs_practice" : "learned";
+      saveState();
+      renderNotebook();
+    }
+
+    function deleteNoteEntry(noteId) {
+      state.notes = state.notes.filter(n => n.id !== noteId);
+      state.revision.dailyWordIds = (state.revision.dailyWordIds || []).filter(id => id !== noteId);
+      saveState();
+      renderNotebook();
+      showToast("Note deleted", "info");
+    }
+
+    function jumpFromNoteToBook(noteId) {
+      const note = state.notes.find(n => n.id === noteId);
+      if (!note) return;
+      const book = state.books.find(b => b.id === note.bookId || b.title === note.bookName);
+      if (!book) {
+        showToast("Book file not in library", "error");
+        return;
+      }
+      openBook(book.id, note.page || 1);
+    }
+
+    // =========================================================================
+    // PILLAR 4A: DAILY VOCABULARY REVISION (2 Words Per Day)
+    // =========================================================================
+    function ensureDailyRevisionQueue() {
+      const todayKey = new Date().toISOString().slice(0, 10);
+      if (!state.revision || state.revision.dateKey !== todayKey) {
+        state.revision = {
+          dateKey: todayKey,
+          dailyWordIds: [],
+          completedTodayIds: [],
+          flippedMap: {}
+        };
+      }
+
+      state.revision.dailyWordIds = (state.revision.dailyWordIds || []).filter(id =>
+        state.notes.some(n => n.id === id)
+      );
+
+      if (state.revision.dailyWordIds.length < 2 && state.notes.length > 0) {
+        const candidates = [
+          ...state.notes.filter(n => n.status !== "learned"),
+          ...state.notes.filter(n => n.status === "learned")
+        ];
+        for (const c of candidates) {
+          if (state.revision.dailyWordIds.length >= 2) break;
+          if (!state.revision.dailyWordIds.includes(c.id)) {
+            state.revision.dailyWordIds.push(c.id);
+          }
+        }
+      }
+
+      const doneCount = (state.revision.completedTodayIds || []).filter(id =>
+        state.revision.dailyWordIds.includes(id)
+      ).length;
+      const pill = document.getElementById("revision-progress-pill");
+      if (pill) {
+        pill.textContent = `${doneCount} / ${state.revision.dailyWordIds.length} Today`;
+      }
+      const dot = document.getElementById("nav-revision-dot");
+      if (dot) {
+        dot.classList.toggle("hidden", state.revision.dailyWordIds.length === 0 || doneCount >= state.revision.dailyWordIds.length);
+      }
+    }
+
+    function renderRevision() {
+      ensureDailyRevisionQueue();
+      const container = document.getElementById("revision-content");
+      const dailyNotes = state.revision.dailyWordIds
+        .map(id => state.notes.find(n => n.id === id))
+        .filter(Boolean);
+
+      if (dailyNotes.length === 0) {
+        container.innerHTML = `
+          <div class="bg-white rounded-3xl border border-zinc-200/80 p-8 text-center space-y-2">
+            <h3 class="text-sm font-extrabold text-zinc-950">No saved words to revise yet</h3>
+            <p class="text-xs text-zinc-500">Select any word while reading a book and tap <strong>Quick Save</strong> to build your daily 2-word deck.</p>
+          </div>
+        `;
+        return;
+      }
+
+      container.innerHTML = dailyNotes.map((note, idx) => {
+        const isFlipped = !!(state.revision.flippedMap && state.revision.flippedMap[note.id]);
+        const isLearned = note.status === "learned";
+        return `
+          <div class="bg-white rounded-3xl border border-zinc-200/80 p-5 shadow-sm space-y-4">
+            <div class="flex items-center justify-between">
+              <span class="px-2.5 py-0.5 rounded-full bg-indigo-50 text-indigo-700 text-[10px] font-extrabold">
+                WORD ${idx + 1} OF ${dailyNotes.length}
+              </span>
+              <span class="text-[11px] font-mono text-zinc-400 truncate max-w-[170px]">notes/${escapeHtml(note.bookName)}/</span>
+            </div>
+
+            <div class="text-center py-2 space-y-1.5">
+              <div class="inline-flex items-center gap-2">
+                <h2 class="text-2xl font-extrabold text-zinc-950 select-text">${escapeHtml(note.word)}</h2>
+                <button onclick="speakText('${note.word.replace(/'/g, "\\'")}')" class="p-2 rounded-full bg-zinc-100 hover:bg-zinc-200 text-zinc-800">
+                  <i data-lucide="volume-2" class="w-4 h-4"></i>
+                </button>
+              </div>
+              ${note.pron ? `<div class="text-xs font-mono text-zinc-400">${escapeHtml(note.pron)} ${note.pos ? `• ${escapeHtml(note.pos)}` : ""}</div>` : ""}
+            </div>
+
+            ${
+              note.sentence
+                ? `<div class="p-3 rounded-2xl bg-zinc-50 border border-zinc-200/70 text-xs text-zinc-700 italic leading-relaxed select-text">
+                    "${escapeHtml(note.sentence)}"
+                  </div>`
+                : ""
+            }
+
+            ${
+              isFlipped
+                ? `<div class="p-3.5 rounded-2xl bg-indigo-50/70 border border-indigo-100 space-y-2 text-xs">
+                    <div>
+                      <span class="text-[10px] font-bold uppercase text-indigo-600 block">Meaning</span>
+                      <p class="font-semibold text-zinc-900 mt-0.5">${escapeHtml(note.meaning || "No definition saved yet.")}</p>
+                    </div>
+                    ${note.usage ? `<div><span class="text-[10px] font-bold uppercase text-indigo-600 block">Usage</span><p class="text-zinc-700 mt-0.5">${escapeHtml(note.usage)}</p></div>` : ""}
+                    ${note.formula ? `<div class="font-mono text-[11px] text-indigo-800 pt-1">Formula: ${escapeHtml(note.formula)}</div>` : ""}
+                  </div>`
+                : `<button onclick="toggleRevisionReveal('${note.id}')" class="w-full py-2.5 rounded-xl bg-zinc-100 hover:bg-zinc-200/80 text-zinc-800 text-xs font-bold flex items-center justify-center gap-1.5">
+                    <i data-lucide="eye" class="w-3.5 h-3.5"></i>
+                    <span>Reveal Meaning & Examples</span>
+                  </button>`
+            }
+
+            <div class="grid grid-cols-2 gap-2 pt-1">
+              <button onclick="markRevisionWord('${note.id}', 'needs_practice')"
+                class="py-2.5 px-3 rounded-xl border ${!isLearned ? "border-amber-400 bg-amber-50 text-amber-900" : "border-zinc-200 text-zinc-700"} text-xs font-bold flex items-center justify-center gap-1.5">
+                <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>
+                <span>Needs Practice</span>
+              </button>
+              <button onclick="markRevisionWord('${note.id}', 'learned')"
+                class="py-2.5 px-3 rounded-xl ${isLearned ? "bg-emerald-600 text-white" : "bg-zinc-950 hover:bg-zinc-800 text-white"} text-xs font-bold flex items-center justify-center gap-1.5">
+                <i data-lucide="check-circle-2" class="w-3.5 h-3.5"></i>
+                <span>Learned</span>
+              </button>
+            </div>
+          </div>
+        `;
+      }).join("");
+
+      refreshIcons();
+    }
+
+    function toggleRevisionReveal(noteId) {
+      if (!state.revision.flippedMap) state.revision.flippedMap = {};
+      state.revision.flippedMap[noteId] = !state.revision.flippedMap[noteId];
+      renderRevision();
+    }
+
+    function markRevisionWord(noteId, status) {
+      const note = state.notes.find(n => n.id === noteId);
+      if (!note) return;
+      note.status = status;
+      if (!Array.isArray(state.revision.completedTodayIds)) state.revision.completedTodayIds = [];
+      if (!state.revision.completedTodayIds.includes(noteId)) {
+        state.revision.completedTodayIds.push(noteId);
+      }
+      saveState();
+      renderRevision();
+      showToast(status === "learned" ? `Marked "${note.word}" Learned` : `Scheduled "${note.word}" for practice`, "success");
+    }
+
+    // Boot Application
+    window.addEventListener("DOMContentLoaded", () => {
+      try {
+        updateClock();
+        setInterval(updateClock, 30000);
+        loadState();
+        updateStorageIndicators();
+        syncHomeModeButtons();
+        renderLibrary();
+        refreshIcons();
+      } catch (err) {
+        console.error("App initialization error:", err);
+      }
+
+      const readerScrollEl = document.getElementById("reader-scroll-container");
+      if (readerScrollEl) {
+        readerScrollEl.addEventListener("contextmenu", (e) => {
+          e.preventDefault();
+        });
+        readerScrollEl.addEventListener("touchend", () => {
+          clearTimeout(selectionDebounceTimer);
+          selectionDebounceTimer = setTimeout(processActiveSelection, 110);
+        }, { passive: true });
+        readerScrollEl.addEventListener("mouseup", () => {
+          clearTimeout(selectionDebounceTimer);
+          selectionDebounceTimer = setTimeout(processActiveSelection, 60);
+        });
+      }
+    });
+  </script>
+</body>
+</html>
